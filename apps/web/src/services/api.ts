@@ -1,0 +1,408 @@
+
+export interface UserSession {
+  id: string;
+  username?: string;
+  employeeCode: string;
+  nameNepali: string;
+  email?: string;
+  phone?: string;
+  role: UserRole;
+  designationNepali: string;
+  departmentId?: string;
+  department?: {
+    id: string;
+    nameNepali: string;
+    code: string;
+    color: string;
+  };
+  permissions: string[];
+}
+
+export interface PermissionItem {
+  key: string;
+  label: string;
+  category: string;
+}
+
+export interface RolePermissionConfig {
+  key: string;
+  label: string;
+  dept: string;
+  permissions: string[];
+}
+
+export interface RolePermissionsMatrix {
+  permissionsList: PermissionItem[];
+  roles: RolePermissionConfig[];
+}
+
+export interface ApiResponse<T> {
+  success: boolean;
+  data: T;
+  message?: string;
+}
+
+export interface Department {
+  id: string;
+  code: string;
+  nameNepali: string;
+  iconKey: string;
+  color: string;
+  sortOrder: number;
+  isActive: boolean;
+}
+
+export type UserRole = 'admin' | 'design' | 'print' | 'post_print' | 'delivery' | 'accounting' | 'user';
+
+export interface Employee {
+  id: string;
+  username?: string;
+  employeeCode: string;
+  nameNepali: string;
+  email?: string;
+  phone: string;
+  departmentId?: string;
+  department?: Department;
+  designationNepali: string;
+  role: UserRole;
+  monthlyBaseSalary?: number;
+  hourlyRate?: number;
+  joiningDate?: string;
+  isActive: boolean;
+}
+
+export interface Customer {
+  id: string;
+  companyName?: string;
+  contactPerson: string;
+  pan?: string;
+  mobile?: string;
+  email?: string;
+  address?: string;
+  createdAt?: string;
+}
+
+export interface SetupParameter {
+  id: string;
+  group: 'machine' | 'measurement_unit' | 'finishing' | string;
+  uniqueIdentifier: string;
+  title: string;
+  slug: string;
+  orderby: number;
+  isActive: boolean;
+  detail?: Record<string, any>;
+  createdAt?: string;
+}
+
+export interface Item {
+  id: string;
+  sku: string;
+  accCode: string;
+  title: string;
+  detail?: string;
+  category?: string;
+  unitPrice: number;
+  isActive: boolean;
+  createdAt?: string;
+}
+
+export interface Machine {
+  id: string;
+  nameNepali: string;
+  model?: string;
+  uniqueIdentifier?: string;
+  slug?: string;
+  orderby?: number;
+  isActive: boolean;
+  createdAt?: string;
+}
+
+export interface MeasurementUnit {
+  id: string;
+  nameNepali: string;
+  abbreviation: string;
+  uniqueIdentifier?: string;
+  slug?: string;
+  sortOrder: number;
+  isActive: boolean;
+}
+
+export interface JobOrder {
+  id: string;
+  orderNumber: string;
+  trackingCode?: string;
+  orderTypeId?: string;
+  workflowTemplateId?: string;
+  customerId?: string;
+  customer?: Customer;
+  jobTitle: string;
+  customerName: string;
+  phone?: string;
+  paperType: string;
+  quantity: number;
+  unitPrice: number;
+  totalPrice: number;
+  stage: 'नयाँ' | 'डिजाइन' | 'प्लेट' | 'छपाई' | 'फिनिसिङ' | 'सम्पन्न' | 'रद्द';
+  currentDepartmentCode?: string;
+  status?: string;
+  priority?: string;
+  deliveryDate?: string;
+  productionItems?: any[];
+  extraProductionDetails?: any;
+  assignedToEmployeeId?: string;
+  assignedToEmployee?: Employee;
+  notes?: string;
+  createdAt: string;
+}
+
+export interface PaperStock {
+  id: string;
+  paperName: string;
+  gsm: number;
+  sheetSize: string;
+  reamsAvailable: number;
+  minThreshold: number;
+  ratePerReam: number;
+  status: 'पर्याप्त' | 'न्यून' | 'सकियो';
+}
+
+export interface Invoice {
+  id: string;
+  invoiceNumber: string;
+  customerName: string;
+  jobOrderId?: string;
+  subtotal: number;
+  vatAmount: number;
+  grandTotal: number;
+  paymentStatus: 'भुक्तानी_भयो' | 'आंशिक' | 'बाँकी';
+  createdAt: string;
+}
+
+export interface AccountItem {
+  id: string;
+  accountNumber: string;
+  nameNepali: string;
+  type: 'सम्पत्ति' | 'दायित्व' | 'आम्दानी' | 'खर्च';
+  balance: number;
+}
+
+const BASE_URL = '/api/v1';
+
+export function getActiveRole(): UserRole {
+  return (localStorage.getItem('printflow_user_role') as UserRole) || 'admin';
+}
+
+export function setActiveRole(role: UserRole): void {
+  localStorage.setItem('printflow_user_role', role);
+}
+
+async function fetchJson<T>(url: string, options?: RequestInit): Promise<T> {
+  const currentRole = getActiveRole();
+  const token = localStorage.getItem('printflow_token');
+
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    'x-user-role': currentRole,
+    ...((options?.headers as any) || {}),
+  };
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`;
+  }
+
+  const res = await fetch(url, {
+    headers,
+    ...options,
+  });
+
+  if (!res.ok) {
+    const errorBody = await res.json().catch(() => ({}));
+    throw new Error(errorBody.message || errorBody.error || `अनुरोध असफल भयो (${res.status})`);
+  }
+  const body: ApiResponse<T> = await res.json();
+  return body.data;
+}
+
+// Print Operations & Enterprise Setup API
+export const api = {
+  // -------------------------------------------------------------
+  // Authentication & Permissions
+  // -------------------------------------------------------------
+  login: async (identifier: string, password?: string): Promise<{ token: string; user: UserSession }> => {
+    return fetchJson<{ token: string; user: UserSession }>(`${BASE_URL}/auth/login`, {
+      method: 'POST',
+      body: JSON.stringify({ identifier, password }),
+    });
+  },
+
+  getMe: async (): Promise<UserSession> => {
+    return fetchJson<UserSession>(`${BASE_URL}/auth/me`);
+  },
+
+  logout: async (): Promise<{ loggedOut: boolean }> => {
+    return fetchJson<{ loggedOut: boolean }>(`${BASE_URL}/auth/logout`, {
+      method: 'POST',
+    });
+  },
+
+  getRolePermissions: async (): Promise<RolePermissionsMatrix> => {
+    return fetchJson<RolePermissionsMatrix>(`${BASE_URL}/settings/permissions`);
+  },
+
+  updateRolePermissions: async (role: string, permissions: string[]): Promise<any> => {
+    return fetchJson(`${BASE_URL}/settings/permissions/${role}`, {
+      method: 'PUT',
+      body: JSON.stringify({ permissions }),
+    });
+  },
+
+  resetRolePermissions: async (): Promise<any> => {
+    return fetchJson(`${BASE_URL}/settings/permissions/reset`, {
+      method: 'POST',
+    });
+  },
+
+  // Health
+  getHealth: () =>
+    fetchJson<{
+      status: string;
+      application: string;
+      version: string;
+      database: string;
+      activeUser: any;
+      timestamp: string;
+    }>(`${BASE_URL}/health`),
+
+  // Setup: Departments & Order Types
+  getDepartments: () => fetchJson<Department[]>(`${BASE_URL}/settings/departments`),
+  createDepartment: (data: Partial<Department>) =>
+    fetchJson<Department>(`${BASE_URL}/settings/departments`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  getOrderTypes: () => fetchJson<any[]>(`${BASE_URL}/settings/order-types`),
+
+  // Setup: Unified Parameters (Machines, Measurement Units, Finishing)
+  getParameters: (group?: string) =>
+    fetchJson<SetupParameter[]>(
+      `${BASE_URL}/settings/parameters${group ? `?group=${encodeURIComponent(group)}` : ''}`
+    ),
+  createParameter: (data: Partial<SetupParameter>) =>
+    fetchJson<SetupParameter>(`${BASE_URL}/settings/parameters`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  updateParameter: (id: string, data: Partial<SetupParameter>) =>
+    fetchJson<SetupParameter>(`${BASE_URL}/settings/parameters/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    }),
+  deleteParameter: (id: string) =>
+    fetchJson<any>(`${BASE_URL}/settings/parameters/${id}`, {
+      method: 'DELETE',
+    }),
+
+  // Setup: Items Management (SKU, ACCOUNT_CODE, Title, Detail)
+  getItems: (q?: string) =>
+    fetchJson<Item[]>(`${BASE_URL}/settings/items${q ? `?q=${encodeURIComponent(q)}` : ''}`),
+  createItem: (data: Partial<Item>) =>
+    fetchJson<Item>(`${BASE_URL}/settings/items`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  updateItem: (id: string, data: Partial<Item>) =>
+    fetchJson<Item>(`${BASE_URL}/settings/items/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    }),
+  deleteItem: (id: string) =>
+    fetchJson<any>(`${BASE_URL}/settings/items/${id}`, {
+      method: 'DELETE',
+    }),
+
+  // Setup: Production Machines (मेशिन प्रविष्टि)
+  getMachines: () => fetchJson<Machine[]>(`${BASE_URL}/settings/machines`),
+  createMachine: (data: Partial<Machine>) =>
+    fetchJson<Machine>(`${BASE_URL}/settings/machines`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  updateMachine: (id: string, data: Partial<Machine>) =>
+    fetchJson<Machine>(`${BASE_URL}/settings/machines/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    }),
+  deleteMachine: (id: string) =>
+    fetchJson<any>(`${BASE_URL}/settings/machines/${id}`, {
+      method: 'DELETE',
+    }),
+
+  // Setup: Clients / Customers (ग्राहक दर्ता)
+  getCustomers: (q?: string) =>
+    fetchJson<Customer[]>(`${BASE_URL}/settings/customers${q ? `?q=${encodeURIComponent(q)}` : ''}`),
+  createCustomer: (data: Partial<Customer>) =>
+    fetchJson<Customer>(`${BASE_URL}/settings/customers`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  updateCustomer: (id: string, data: Partial<Customer>) =>
+    fetchJson<Customer>(`${BASE_URL}/settings/customers/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    }),
+  deleteCustomer: (id: string) =>
+    fetchJson<any>(`${BASE_URL}/settings/customers/${id}`, {
+      method: 'DELETE',
+    }),
+
+  // Setup: Staff / Employees (कर्मचारी तथा अपरेटर - RBAC)
+  getEmployees: () => fetchJson<Employee[]>(`${BASE_URL}/settings/employees`),
+  createEmployee: (data: Partial<Employee>) =>
+    fetchJson<Employee>(`${BASE_URL}/settings/employees`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  updateEmployee: (id: string, data: Partial<Employee>) =>
+    fetchJson<Employee>(`${BASE_URL}/settings/employees/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    }),
+
+  // Setup: Measurement Units (मापन एकाइहरू)
+  getUnits: () => fetchJson<MeasurementUnit[]>(`${BASE_URL}/settings/units`),
+  createUnit: (data: Partial<MeasurementUnit>) =>
+    fetchJson<MeasurementUnit>(`${BASE_URL}/settings/units`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+
+  // Orders
+  getOrders: () => fetchJson<JobOrder[]>(`${BASE_URL}/print-ops/orders`),
+  getOrderById: (id: string) => fetchJson<JobOrder>(`${BASE_URL}/print-ops/orders/${id}`),
+  createOrder: (data: Partial<JobOrder>) =>
+    fetchJson<JobOrder>(`${BASE_URL}/print-ops/orders`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  updateOrderStatus: (id: string, stage: string) =>
+    fetchJson<JobOrder>(`${BASE_URL}/print-ops/orders/${id}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify({ stage }),
+    }),
+
+  // Inventory
+  getPaperStocks: () => fetchJson<PaperStock[]>(`${BASE_URL}/print-ops/inventory`),
+  createPaperStock: (data: Partial<PaperStock>) =>
+    fetchJson<PaperStock>(`${BASE_URL}/print-ops/inventory`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+
+  // Accounting
+  getInvoices: () => fetchJson<Invoice[]>(`${BASE_URL}/accounting/invoices`),
+  createInvoice: (data: Partial<Invoice>) =>
+    fetchJson<Invoice>(`${BASE_URL}/accounting/invoices`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  getAccounts: () => fetchJson<AccountItem[]>(`${BASE_URL}/accounting/accounts`),
+};

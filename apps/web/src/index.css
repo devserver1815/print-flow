@@ -1,0 +1,20 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    @apply bg-slate-50 text-slate-900 antialiased font-sans;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  /* Ensure browser native input/date controls default to clean light mode */
+  input, select, textarea, button {
+    color-scheme: light;
+  }
+}
+
+/* Devanagari typography fine-tuning */
+.font-devanagari {
+  font-family: 'Mukta', 'Noto Sans Devanagari', sans-serif;
+}

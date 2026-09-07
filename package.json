@@ -1,0 +1,23 @@
+{
+  "name": "printflow-monorepo",
+  "private": true,
+  "version": "1.0.0",
+  "description": "PrintFlow - Enterprise Print-Shop & Press Management Software",
+  "workspaces": [
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -k -p \"[{name}]\" -n \"SERVER,WEB\" -c \"cyan.bold,magenta.bold\" \"npm run dev --workspace=apps/server\" \"npm run dev --workspace=apps/web\"",
+    "dev:web": "npm run dev --workspace=apps/web",
+    "dev:server": "npm run dev --workspace=apps/server",
+    "build:web": "npm run build --workspace=apps/web",
+    "build:server": "npm run build --workspace=apps/server",
+    "build": "npm run build:web && npm run build:server",
+    "start": "npm run start --workspace=apps/server",
+    "migrate": "npm run migrate --workspace=apps/server"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2",
+    "typescript": "^5.7.2"
+  }
+}

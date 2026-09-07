@@ -1,0 +1,17 @@
+import { Router } from 'express';
+import { printOpsController } from './print-ops.controller';
+
+const router = Router();
+
+// Order routes
+router.get('/orders', (req, res) => printOpsController.getOrders(req, res));
+router.get('/orders/:id', (req, res) => printOpsController.getOrderById(req, res));
+router.post('/orders', (req, res) => printOpsController.createOrder(req, res));
+router.get('/orders/:id/activities', (req, res) => printOpsController.getOrderActivities(req, res));
+router.patch('/orders/:id/status', (req, res) => printOpsController.updateOrderStatus(req, res));
+
+// Inventory routes
+router.get('/inventory', (req, res) => printOpsController.getPaperStocks(req, res));
+router.post('/inventory', (req, res) => printOpsController.createPaperStock(req, res));
+
+export const printOpsRouter = router;

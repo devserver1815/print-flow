@@ -1,0 +1,162 @@
+# Project TODO
+
+- [x] Extend user roles for Admin, Design, Print, Post Print, and Delivery access.
+- [x] Create database tables for orders, production-stage work items, activity history, and file attachments.
+- [x] Apply the database migration and provide safe query helpers for the production workflow.
+- [x] Build protected backend procedures for creating orders, viewing work queues, changing job status, assigning work, and recording activity.
+- [x] Build secure production-file attachment support using managed object storage and order metadata.
+- [x] Create an editorial dashboard shell with a cream palette, Didone typography, fine geometric rules, and asymmetrical spacing.
+- [x] Build the Administrator dashboard with live order stage and active-status visibility.
+- [x] Build the Administrator order-creation form for client, design, material, size, quantity, specifications, and source files.
+- [x] Build shared department Kanban boards with Open, Started, and Completed columns.
+- [x] Implement automatic department handoffs from Design to Print to Post Print to Delivery when a job is completed.
+- [x] Build order details with production materials, assignment controls, and a complete activity timeline.
+- [x] Add responsive behavior, loading states, error handling, and role-aware navigation.
+- [x] Write and run unit tests for workflow transitions, role guards, and timeline events.
+- [x] Verify the completed interface at desktop and mobile viewports and checkpoint the finished application.
+- [x] Add a customer registry searchable by company name, contact person, PAN, and mobile number.
+- [x] Let administrators create a missing customer from the job-order flow and reuse saved customer details.
+- [x] Add measurement-unit settings and show configured units in job-order dropdowns.
+- [x] Extend job orders with form-inspired production specification rows for paper, pages, GSM, full-sheet size, cut size, impressions, colours, plates, and remarks.
+- [x] Add workflow department settings so administrators can maintain departments and their processing order.
+- [x] Update the job-order experience to match the supplied production-form structure while retaining the editorial app system.
+- [x] Replace the heading treatment with a softer, high-end display serif and tune typographic hierarchy.
+- [x] Add tests for customer search, measurement units, job specifications, and configurable workflow transitions.
+- [x] Verify the enhanced customer, settings, and job-order experience at desktop and mobile viewports before checkpointing.
+- [x] Make each workflow department editable, including its name, code, active state, head user, and display color.
+- [x] Let administrators assign one signed-in team member as the head of each department.
+- [x] Apply each department’s configured color to its department board and its users’ Kanban views.
+- [x] Add Customer menu navigation with customer-list and add-customer pages.
+- [x] Build customer listing, search, and standalone customer-creation management flows.
+- [x] Reduce H1 heading scale across the application and remove explanatory paragraphs immediately below H1 headings.
+- [x] Add and run tests for editable department metadata, department heads, and customer management helpers.
+- [x] Verify the editable department, color-coded board, customer management, and compact heading experience before checkpointing.
+- [x] Diagnose and fix the New Order customer search so saved customers can be found by company, contact person, PAN, and mobile.
+- [x] Add automated coverage for the repaired customer search procedure and New Order selection flow.
+- [x] Redesign the application with a minimal compact typography scale, reduced visual weight, and tighter purposeful spacing.
+- [x] Verify New Order customer search and the compact interface at desktop and mobile viewports before checkpointing.
+- [x] Add an SVG icon key to each workflow department with a searchable, filterable icon picker and a default fallback icon.
+- [x] Display the configured department icon in navigation, department boards, Kanban cards, and workflow settings.
+- [x] Replace department deletion with archive-only behavior and keep archived departments out of active workflow queues.
+- [x] Allow every signed-in team member to view all department boards and job details while retaining role-based work actions.
+- [x] Build an administrator department-by-department Kanban view that highlights where orders are stuck.
+- [x] Set New Order date to today by default and add due-date presets for 2, 4, 7, 10, and 15 days plus a custom date.
+- [x] Add an admin due-date order view with stage, status, days remaining, and overdue visibility.
+- [x] Add and run tests for workflow icon fallback, archival, due-date presets, and cross-department visibility rules.
+- [x] Verify the icon picker, archive lifecycle, due-date controls, and admin oversight views at desktop and mobile viewports before checkpointing.
+- [x] Diagnose the New Order tRPC API fetch failure reported by the administrator.
+- [x] Repair the failing request path and add regression coverage for New Order dependency queries.
+- [x] Verify New Order loads customer, unit, and workflow department data without API fetch errors before checkpointing.
+- [x] Add board-level View Order and Start actions for Open Kanban tasks in every department.
+- [x] Add user comments to orders with a visible per-task comment thread from Kanban and order detail views.
+- [x] Apply a more minimal card-focused Kanban UI without changing the left sidebar design.
+- [x] Refresh the main-content font family and typography while keeping sidebar styling intact.
+- [x] Add and run tests for board start actions and comment creation visibility.
+- [x] Verify Kanban actions, comments, and minimal typography at desktop and mobile viewports before checkpointing.
+- [x] Remove non-essential dividing line bars from the main content while retaining clear task grouping.
+- [x] Refine Kanban action buttons with clear visual hierarchy for View Order, Start Order, and Mark as Completed.
+- [x] Ensure a completed task visibly appears in the next department board as a new Open task.
+- [x] Add reassignment confirmation when an already-started task is picked by another user, naming the current assignee.
+- [x] Make the main content layout more compact while keeping the existing menu column unchanged.
+- [x] Add and run tests for next-department handoff visibility, completed actions, and reassignment behavior.
+- [x] Verify refined Kanban actions and compact presentation at desktop and mobile viewports before checkpointing.
+- [x] Move Production Map immediately after Overview in the sidebar menu while keeping the remaining menu structure intact.
+- [x] Redesign the Overview for clearer compact order visibility and reduce unnecessary visual lines throughout main content.
+- [x] Display the selected SVG icon alongside Current Department in the Overview order register.
+- [x] Replace overview due dates with remaining-day labels and show the exact due date on hover.
+- [x] Add and run tests for remaining-day due labels and department-icon display helpers.
+- [x] Verify the compact Overview and updated navigation at desktop and mobile viewports before checkpointing.
+- [x] Remove the Completed column from intermediate department Kanban boards, retaining delivery completion visibility only where it is operationally useful.
+- [x] Add a Completed Orders menu directly below Delivery Board for final delivered jobs.
+- [x] Add an All Orders menu with an organization-wide searchable order register.
+- [x] Build a Reports module with day-wise new orders, day-wise completed orders, operational statistics, and practical additional report views.
+- [x] Add protected reporting procedures and tests for lifecycle counts and completed-order filtering.
+- [x] Verify workflow navigation, completion history, all orders, and reports at desktop and mobile viewports before checkpointing.
+- [x] Expand administrator reports with period comparisons, delivery performance, department throughput, and richer workload breakdowns.
+- [x] Add detailed reporting calculations and protected procedure-level regression coverage.
+- [x] Present detailed report tables and operational insights in the compact Reports module.
+- [x] Verify detailed Reports views at desktop and mobile viewports before checkpointing.
+- [x] Add current-versus-previous period comparisons to detailed production reporting.
+- [x] Calculate lifecycle-based department throughput from order activity history and present it in Reports.
+- [x] Add procedure-level report payload regression coverage for detailed metrics and comparisons.
+- [x] Re-verify the finalized detailed Reports module at desktop and mobile viewports before checkpointing.
+- [x] Generate a unique, non-sequential public tracking token for every job order and expose a minimal client-safe tracking status query.
+- [x] Add a QR-enabled A4 portrait job-order PDF download matching the production form and printable from order details.
+- [x] Build a public QR-tracking page that shows only project name, workflow progress, current stage, and final-completion status.
+- [x] Add regression coverage for tracking privacy, token generation, and printable job-order output data.
+- [x] Verify job-order PDF print layout, QR tracking flow, and public progress page at desktop and mobile viewports before checkpointing.
+- [x] Generate and download a real A4 portrait job-order PDF file directly from the printable form.
+- [x] Add regression coverage for required printable job-order fields and QR tracking output data.
+- [x] Re-verify direct PDF download, QR tracking, and public progress at desktop and mobile viewports before checkpointing.
+- [x] Add an editable job-order flow for authorized users while preserving production workflow controls.
+- [x] Create one complete sample job order with customer, production specifications, dates, instructions, and tracking data.
+- [x] Increase and refine PDF job-order typography for clearer A4 reading and remove non-essential horizontal rules.
+- [x] Increase report typography and reduce unnecessary horizontal dividers across report views and shared main content.
+- [x] Add regression coverage for editable order data and sample job-order setup.
+- [x] Verify order editing, full sample data, PDF/report readability, and divider cleanup at desktop and mobile viewports before checkpointing.
+- [x] Re-verify the finalized editable sample order, PDF print view, and Reports page at desktop width after divider cleanup.
+- [x] Replace unsupported OKLCH color values during direct PDF rendering with compatible computed RGB values.
+- [x] Keep two Kanban columns across Design, Print, and Post Print boards, while using three columns for Delivery.
+- [x] Add regression coverage for PDF color compatibility and department-aware board column layout rules.
+- [x] Verify direct PDF download and department board layouts at desktop and mobile viewports before checkpointing.
+- [x] Keep Delivery board focused on Open and Started work only, with completed deliveries available from Completed Orders.
+- [x] Give All Orders and Completed Orders distinct, purpose-specific background treatments and clearer visual hierarchy.
+- [x] Add meaningful contextual icons throughout the Order Detail view where production, customer, delivery, QR, and file information is presented.
+- [x] Make client QR sharing easier with a direct copy link and native share action, while keeping the public progress page privacy-safe.
+- [x] Add regression coverage for final-board column rules and QR sharing utilities.
+- [x] Verify the refined boards, registers, Order View icons, and QR sharing at desktop and mobile viewports before checkpointing.
+- [x] Add and validate client tracking copy/native-share behavior with private-data-safe payloads before checkpointing.
+- [x] Display the recorded production specification table in authenticated Order View, including Description, Paper/GSM, Sheet/Cut size, and Quantity/Impressions.
+- [x] Redesign Due Orders with distinct priority background treatments, summary counts, clearer urgency indicators, and practical register hierarchy.
+- [x] Add regression coverage for production-specification display data and due-order urgency presentation helpers.
+- [x] Verify the restored Order View specification section and redesigned Due Orders register at desktop and mobile viewports before checkpointing.
+- [x] Add regression coverage for authenticated Order View production-specification column mapping and its empty state.
+- [x] Completely redesign the authenticated Job Order View with a new production-focused information hierarchy.
+- [x] Preserve authorized editing, workflow actions, public tracking sharing, file upload, activity history, and production-specification visibility in the new view.
+- [x] Add regression coverage for the new job-order presentation helpers and preserve existing workflow behavior.
+- [x] Verify the redesigned Job Order View at desktop and mobile viewports before checkpointing.
+- [x] Ensure the redesigned Job Order View header spans the available width at the mobile breakpoint, then re-verify the final layout.
+- [x] Completely redesign the administrator dashboard with a new minimal production-operations information hierarchy.
+- [x] Add clearer priority, workload, due-date, and department visibility using appropriate color-coded operational cues.
+- [x] Keep dashboard typography compact and improve order-level detail without cluttering the workspace.
+- [x] Add regression coverage for dashboard presentation helpers while preserving existing live order data behavior.
+- [x] Verify the redesigned dashboard at desktop and mobile viewports before checkpointing.
+- [x] Ensure the redesigned dashboard spans the available mobile workspace width, then re-verify the final mobile layout.
+- [x] Redesign the printable Job Order in Nepali using the supplied production form’s A4 portrait structure and labels.
+- [x] Include client/order details, special instructions, a multi-column production specification grid, finishing fields, QR tracking, and signature blocks in the Nepali form.
+- [x] Preserve direct A4 PDF download with RGB-compatible rendering after the Nepali form redesign.
+- [x] Add regression coverage for the Nepali print-field mapping and preserved public tracking data.
+- [x] Verify the Nepali printable job order at A4 desktop print width and mobile preview before checkpointing.
+- [x] Re-verify the actual authenticated Nepali print form at A4 desktop and mobile sizes after clearing historical session diagnostics.
+- [x] Validate direct A4 PDF download from the authenticated Nepali form after the redesign.
+- [x] Redesign the Create Order form in Nepali using the supplied production-form hierarchy and field labels while preserving all order-entry validation.
+- [x] Show each order’s current department and current assigned worker clearly in the Job Order View, dashboard/registers, and Kanban where applicable.
+- [x] Add regression coverage for Nepali create-order field labels and current-worker display helpers.
+- [x] Verify the Nepali Create Order workflow and current-worker visibility at desktop and mobile viewports before checkpointing.
+- [x] Restore every previously supported Create Order input, including size and internal notes, in the Nepali form.
+- [x] Submit a real order through the Nepali Create Order form and verify the created order data and redirect.
+- [x] Re-verify the finalized Nepali order-entry fields and current-worker visibility at desktop and mobile viewports before checkpointing.
+- [x] Submit the finalized Nepali Create Order form in an authenticated browser session and verify its redirect plus saved order details.
+- [x] Re-verify current-worker visibility in dashboard, Job Order View, Kanban, and All Orders at desktop and mobile after field restoration.
+- [x] Add administrator-managed production machines in Settings and make them available for order selection.
+- [x] Add the selected machine to editable Job Orders, printable Job Order PDFs, and order reporting.
+- [x] Present operational order and due dates consistently in Nepali date format across the app.
+- [x] Make अर्डर मिति editable and place it with बुझाउनुपर्ने मिति plus due-date presets in the Nepali Create Order form.
+- [x] Place प्लेट संख्या immediately after impressions in the detailed production specifications while preserving existing fields.
+- [x] Add regression coverage and verify Settings, Job Order editing, PDF, Reports, and the revised Nepali form at desktop and mobile viewports.
+- [x] Localize all remaining due-date labels and direct date text in cards, dashboard, registers, Kanban, and related production views.
+- [x] Add administrator controls to rename and deactivate production machines while preserving historic machine assignments.
+- [x] Add regression coverage and complete desktop/mobile validation for global Nepali dates and machine lifecycle controls.
+- [x] Add a selectable machine field immediately after colour for every production specification row.
+- [x] Preserve row-level machine selections when creating and editing Job Orders with different machines per item.
+- [x] Display row-level machines in authenticated Job Order specifications and the printed A4 PDF table.
+- [x] Add regression coverage and verify multi-machine production rows at desktop and mobile sizes before checkpointing.
+
+- [x] Define order nature and type records with a default type that preserves the current print-production form.
+- [x] Add configurable type-specific form sections and validation for Book, Calendar, Stamp, and future order types.
+- [x] Add configurable workflow templates so each order type can use its own department sequence and handoff rules.
+- [x] Add type-aware New/Edit Order flows while preserving existing orders and current default workflow behavior.
+- [x] Make dashboards, Kanban boards, Job Order view, reports, and printable output identify the order type and follow its workflow.
+- [x] Add administrator settings to manage order types, form fields, and workflow templates without deleting historical definitions.
+- [x] Add regression tests and verify default, Book, Calendar, and Stamp examples at desktop and mobile sizes.
+- [x] Save a checkpoint and deliver the configurable order forms and workflow upgrade.

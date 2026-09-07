@@ -1,0 +1,72 @@
+import { Router } from 'express';
+import { settingsController } from './settings.controller';
+import { requireRole } from '../../middlewares/auth.middleware';
+
+const router = Router();
+
+// -------------------------------------------------------------
+// Unified Setup Parameters (Machines, Measurement Units, Finishing)
+// -------------------------------------------------------------
+router.get('/parameters', (req, res) => settingsController.getParameters(req, res));
+router.post('/parameters', requireRole(['admin']), (req, res) => settingsController.createParameter(req, res));
+router.patch('/parameters/:id', requireRole(['admin']), (req, res) => settingsController.updateParameter(req, res));
+router.delete('/parameters/:id', requireRole(['admin']), (req, res) => settingsController.deleteParameter(req, res));
+
+// -------------------------------------------------------------
+// Items Management (SKU, ACCOUNT_CODE, Title, Detail)
+// -------------------------------------------------------------
+router.get('/items', (req, res) => settingsController.getItems(req, res));
+router.post('/items', requireRole(['admin']), (req, res) => settingsController.createItem(req, res));
+router.patch('/items/:id', requireRole(['admin']), (req, res) => settingsController.updateItem(req, res));
+router.delete('/items/:id', requireRole(['admin']), (req, res) => settingsController.deleteItem(req, res));
+
+// -------------------------------------------------------------
+// Customers / Clients (ग्राहक दर्ता तथा व्यवस्थापन)
+// -------------------------------------------------------------
+router.get('/customers', (req, res) => settingsController.getCustomers(req, res));
+router.post('/customers', (req, res) => settingsController.createCustomer(req, res));
+router.patch('/customers/:id', (req, res) => settingsController.updateCustomer(req, res));
+router.delete('/customers/:id', requireRole(['admin']), (req, res) => settingsController.deleteCustomer(req, res));
+
+// -------------------------------------------------------------
+// Staff / Employees (कर्मचारी तथा अपरेटर सेटअप - RBAC)
+// -------------------------------------------------------------
+router.get('/employees', (req, res) => settingsController.getEmployees(req, res));
+router.post('/employees', requireRole(['admin']), (req, res) => settingsController.createEmployee(req, res));
+router.patch('/employees/:id', requireRole(['admin']), (req, res) => settingsController.updateEmployee(req, res));
+
+// -------------------------------------------------------------
+// Departments (शाखा तथा विभागहरू)
+// -------------------------------------------------------------
+router.get('/departments', (req, res) => settingsController.getDepartments(req, res));
+router.post('/departments', requireRole(['admin']), (req, res) => settingsController.createDepartment(req, res));
+
+// -------------------------------------------------------------
+// Order Types (अर्डर प्रकार तथा कार्यप्रवाह ढाँचाहरू)
+// -------------------------------------------------------------
+router.get('/order-types', (req, res) => settingsController.getOrderTypes(req, res));
+router.post('/order-types', requireRole(['admin']), (req, res) => settingsController.createOrderType(req, res));
+
+// -------------------------------------------------------------
+// Production Machines (Legacy helper routes)
+// -------------------------------------------------------------
+router.get('/machines', (req, res) => settingsController.getMachines(req, res));
+router.post('/machines', requireRole(['admin']), (req, res) => settingsController.createMachine(req, res));
+router.patch('/machines/:id', requireRole(['admin']), (req, res) => settingsController.updateMachine(req, res));
+router.delete('/machines/:id', requireRole(['admin']), (req, res) => settingsController.deleteMachine(req, res));
+
+// -------------------------------------------------------------
+// Measurement Units (Legacy helper routes)
+// -------------------------------------------------------------
+router.get('/units', (req, res) => settingsController.getMeasurementUnits(req, res));
+router.post('/units', requireRole(['admin']), (req, res) => settingsController.createMeasurementUnit(req, res));
+
+// -------------------------------------------------------------
+// Role-Based Permissions Matrix (Admin Configurable)
+// -------------------------------------------------------------
+router.get('/permissions', (req, res) => settingsController.getPermissions(req, res));
+router.put('/permissions/:role', requireRole(['admin']), (req, res) => settingsController.updateRolePermissions(req, res));
+router.post('/permissions/reset', requireRole(['admin']), (req, res) => settingsController.resetRolePermissions(req, res));
+
+export const settingsRouter = router;
+
