@@ -372,7 +372,6 @@ export class AuthService {
               id: employee.department.id,
               nameNepali: employee.department.nameNepali,
               code: employee.department.code,
-              color: employee.department.color,
             }
           : undefined,
         permissions,
@@ -418,7 +417,6 @@ export class AuthService {
             id: employee.department.id,
             nameNepali: employee.department.nameNepali,
             code: employee.department.code,
-            color: employee.department.color,
           }
         : undefined,
       permissions,

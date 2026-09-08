@@ -14,6 +14,9 @@ import { RoleEntity } from './role.entity';
 import { ModulePermissionEntity } from './module-permission.entity';
 import { APP_MODULES, DEFAULT_ROLES, DEFAULT_ROLE_PERMISSIONS } from '../../config/app_modules';
 
+const normalizeDepartmentColor = (color?: string) =>
+  /^#[0-9a-fA-F]{6}$/.test(color || '') ? color! : '#0d9488';
+
 export class SettingsService {
   private inMemoryDepartments: DepartmentEntity[] = [];
   private inMemoryRoles: RoleEntity[] = DEFAULT_ROLES.map((role, index) => Object.assign(new RoleEntity(), {
@@ -787,13 +790,13 @@ export class SettingsService {
       const repo = AppDataSource.getRepository(DepartmentEntity);
       const code = data.code?.trim().toLowerCase().replace(/[^a-z0-9_]/g, '_');
       if (!code || !data.nameNepali?.trim()) throw new Error('विभाग कोड र नाम आवश्यक छ');
-      const dept = repo.create({ ...data, code, nameNepali: data.nameNepali.trim() });
+      const dept = repo.create({ ...data, color: normalizeDepartmentColor(data.color), code, nameNepali: data.nameNepali.trim(), sortOrder: Number(data.sortOrder || 0), headUserId: data.headUserId || undefined });
       return repo.save(dept);
     }
     const code = data.code?.trim().toLowerCase().replace(/[^a-z0-9_]/g, '_');
     if (!code || !data.nameNepali?.trim()) throw new Error('विभाग कोड र नाम आवश्यक छ');
     if (this.inMemoryDepartments.some(department => department.code === code)) throw new Error('विभाग कोड पहिले नै प्रयोग भएको छ');
-    const department = Object.assign(new DepartmentEntity(), { ...data, id: `dept-${Date.now()}`, code, nameNepali: data.nameNepali.trim(), isActive: true, sortOrder: this.inMemoryDepartments.length });
+    const department = Object.assign(new DepartmentEntity(), { ...data, color: normalizeDepartmentColor(data.color), id: `dept-${Date.now()}`, code, nameNepali: data.nameNepali.trim(), headUserId: data.headUserId || undefined, isActive: true, sortOrder: Number(data.sortOrder ?? this.inMemoryDepartments.length) });
     this.inMemoryDepartments.push(department);
     return department;
   }
@@ -802,7 +805,9 @@ export class SettingsService {
     const normalize = (department: DepartmentEntity) => {
       if (data.code !== undefined) department.code = data.code.trim().toLowerCase().replace(/[^a-z0-9_]/g, '_');
       if (data.nameNepali !== undefined) department.nameNepali = data.nameNepali.trim();
-      if (data.color !== undefined) department.color = data.color;
+      if (data.sortOrder !== undefined) department.sortOrder = Number(data.sortOrder);
+      if (data.headUserId !== undefined) department.headUserId = data.headUserId || undefined;
+      if (data.color !== undefined) department.color = normalizeDepartmentColor(data.color);
       return department;
     };
     if (isDatabaseConnected) {

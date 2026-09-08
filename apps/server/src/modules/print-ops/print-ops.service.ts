@@ -95,8 +95,6 @@ export class PrintOpsService {
         phone: data.phone || '',
         paperType: data.paperType || '१०० जीएसएम आर्ट पेपर',
         quantity: data.quantity || 1000,
-        unitPrice: data.unitPrice || 0,
-        totalPrice: data.totalPrice || (data.quantity || 1000) * (data.unitPrice || 0),
         stage: (data.stage as JobOrderStage) || 'नयाँ',
         currentDepartmentCode: data.currentDepartmentCode || 'design',
         status: data.status || 'open',
@@ -178,8 +176,6 @@ export class PrintOpsService {
       phone: data.phone || '',
       paperType: data.paperType || '१०० जीएसएम आर्ट पेपर',
       quantity: data.quantity || 1000,
-      unitPrice: data.unitPrice || 0,
-      totalPrice: data.totalPrice || (data.quantity || 1000) * (data.unitPrice || 0),
       stage: (data.stage as JobOrderStage) || 'नयाँ',
       status: 'open',
       currentDepartmentCode: data.currentDepartmentCode || 'design',
@@ -321,8 +317,13 @@ export class PrintOpsService {
       const prevStage = order.stage;
       const prevDept = order.currentDepartmentCode;
 
+      if (targetDept !== prevDept && order.assignedToEmployeeId !== user?.id) {
+        throw new Error('Pick this task before moving it to the next stage.');
+      }
+
       order.stage = stage;
       order.currentDepartmentCode = targetDept;
+      if (targetDept !== prevDept) order.assignedToEmployeeId = undefined;
       if (stage === 'सम्पन्न') {
         order.status = 'completed';
       }
@@ -353,6 +354,89 @@ export class PrintOpsService {
     order.stage = stage;
     order.updatedAt = new Date();
     return order;
+  }
+
+  async takeOrderOwnership(id: string, user?: AuthUser): Promise<JobOrderEntity> {
+    if (!user?.id || !isValidUuid(user.id)) throw new Error('प्रमाणित कर्मचारी आवश्यक छ');
+    if (!isDatabaseConnected) {
+      const order = fallbackOrders.find((candidate) => candidate.id === id);
+      if (!order) throw new Error('अर्डर फेला परेन');
+      if (order.assignedToEmployeeId && order.assignedToEmployeeId !== user.id) throw new Error('यो काम अर्को कर्मचारीले लिइसकेको छ');
+      order.assignedToEmployeeId = user.id;
+      return order;
+    }
+
+    const orderRepo = AppDataSource.getRepository(JobOrderEntity);
+    const activityRepo = AppDataSource.getRepository(OrderActivityEntity);
+    const order = await orderRepo.findOne({ where: { id } });
+    if (!order) throw new Error('अर्डर फेला परेन');
+    if (order.assignedToEmployeeId && order.assignedToEmployeeId !== user.id) throw new Error('यो काम अर्को कर्मचारीले लिइसकेको छ');
+    order.assignedToEmployeeId = user.id;
+    const saved = await orderRepo.save(order);
+    await activityRepo.save(activityRepo.create({
+      orderId: order.id,
+      actorUserId: user.id,
+      actorName: user.name || 'प्रणाली प्रयोगकर्ता',
+      department: order.currentDepartmentCode,
+      activityType: 'ownership_taken',
+      message: `${user.name || 'टोली सदस्य'} ले अर्डरको जिम्मेवारी लिनुभयो।`,
+      toStatus: order.stage,
+    }));
+    return orderRepo.findOne({ where: { id: saved.id }, relations: ['customer', 'assignedToEmployee', 'orderType', 'workflowTemplate'] }) as Promise<JobOrderEntity>;
+  }
+
+  async dropOrderOwnership(id: string, user?: AuthUser): Promise<JobOrderEntity> {
+    if (!user?.id || !isValidUuid(user.id)) throw new Error('प्रमाणित कर्मचारी आवश्यक छ');
+    if (!isDatabaseConnected) {
+      const order = fallbackOrders.find((candidate) => candidate.id === id);
+      if (!order) throw new Error('अर्डर फेला परेन');
+      if (user.role !== 'admin' && order.assignedToEmployeeId !== user.id) throw new Error('यो काम तपाईंले लिएको होइन');
+      order.assignedToEmployeeId = undefined;
+      return order;
+    }
+    const orderRepo = AppDataSource.getRepository(JobOrderEntity);
+    const activityRepo = AppDataSource.getRepository(OrderActivityEntity);
+    const order = await orderRepo.findOneBy({ id });
+    if (!order) throw new Error('अर्डर फेला परेन');
+    if (user.role !== 'admin' && order.assignedToEmployeeId !== user.id) throw new Error('यो काम तपाईंले लिएको होइन');
+    order.assignedToEmployeeId = undefined;
+    const saved = await orderRepo.save(order);
+    await activityRepo.save(activityRepo.create({
+      orderId: order.id, actorUserId: user.id, actorName: user.name || 'System user',
+      department: order.currentDepartmentCode, activityType: 'ownership_dropped',
+      message: `${user.name || 'Team member'} dropped task ownership.`, toStatus: order.stage,
+    }));
+    return saved;
+  }
+
+  async moveOrderToDepartment(id: string, departmentCode: string, user?: AuthUser): Promise<JobOrderEntity> {
+    if (user?.role !== 'admin') throw new Error('अर्को चरणमा पठाउन प्रशासक अनुमति आवश्यक छ');
+    if (!isDatabaseConnected) throw new Error('डाटाबेस जडान उपलब्ध छैन');
+    const orderRepo = AppDataSource.getRepository(JobOrderEntity);
+    const activityRepo = AppDataSource.getRepository(OrderActivityEntity);
+    const order = await orderRepo.findOneBy({ id });
+    if (!order) throw new Error('अर्डर फेला परेन');
+    if (order.assignedToEmployeeId !== user.id) throw new Error('Pick this task before moving it to the next stage.');
+    const previousDepartment = order.currentDepartmentCode;
+    order.currentDepartmentCode = departmentCode;
+    const stageByDepartment: Record<string, JobOrderStage> = { design: 'डिजाइन', print: 'छपाई', post_print: 'फिनिसिङ', delivery: 'सम्पन्न' };
+    if (stageByDepartment[departmentCode]) order.stage = stageByDepartment[departmentCode];
+    if (departmentCode === 'delivery') order.status = 'completed';
+    order.assignedToEmployeeId = undefined;
+    const saved = await orderRepo.save(order);
+    await activityRepo.save(activityRepo.create({ orderId: order.id, actorUserId: user.id, actorName: user.name || 'प्रशासक', department: departmentCode, activityType: 'department_moved', message: `${previousDepartment} बाट ${departmentCode} चरणमा पठाइयो।`, fromDepartment: previousDepartment, toDepartment: departmentCode, toStatus: order.stage }));
+    return saved;
+  }
+
+  async addOrderNote(id: string, note: string, user?: AuthUser): Promise<OrderActivityEntity> {
+    if (!user?.id || !isValidUuid(user.id)) throw new Error('Authenticated employee required');
+    const message = note?.trim();
+    if (!message) throw new Error('A note is required');
+    if (!isDatabaseConnected) throw new Error('Database connection is unavailable');
+    const order = await AppDataSource.getRepository(JobOrderEntity).findOneBy({ id });
+    if (!order) throw new Error('Order not found');
+    const repo = AppDataSource.getRepository(OrderActivityEntity);
+    return repo.save(repo.create({ orderId: order.id, actorUserId: user.id, actorName: user.name || 'System user', department: order.currentDepartmentCode, activityType: 'note_added', message, toStatus: order.stage }));
   }
 
   async getOrderActivities(identifier: string): Promise<OrderActivityEntity[]> {

@@ -16,7 +16,7 @@ import { Card } from '../../components/Card';
 import { Button } from '../../components/Button';
 import { Badge } from '../../components/Badge';
 import { Table, Column } from '../../components/Table';
-import { t, toNepaliDigits, formatNepaliCurrency } from '../../locales/i18n';
+import { t, toNepaliDigits } from '../../locales/i18n';
 import { DeadlineOrders } from './DeadlineOrders';
 import { DashboardCharts } from './DashboardCharts';
 import { useAuth } from '../../context/AuthContext';
@@ -83,14 +83,6 @@ export const DashboardPage: React.FC = () => {
       header: t.orders.quantity,
       accessor: (row) => (
         <span className="font-semibold text-stone-800">{toNepaliDigits(row.quantity)} थान</span>
-      ),
-    },
-    {
-      header: t.orders.totalPrice,
-      accessor: (row) => (
-        <span className="font-bold text-stone-950 font-mono">
-          {formatNepaliCurrency(row.totalPrice)}
-        </span>
       ),
     },
     {

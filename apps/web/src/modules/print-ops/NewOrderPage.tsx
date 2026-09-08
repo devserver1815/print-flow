@@ -186,7 +186,6 @@ export const NewOrderPage: React.FC = () => {
         Object.values(r).some((val) => typeof val === 'string' && val.trim().length > 0)
       );
 
-      // COST CALCULATION REMOVED for print-order: unitPrice and totalPrice are 0
       createOrderMutation.mutate({
         customerId,
         customerName,
@@ -194,8 +193,6 @@ export const NewOrderPage: React.FC = () => {
         jobTitle: printFormData.jobTitle.trim(),
         paperType: printFormData.specRows[0]?.paperQuality || 'आर्ट पेपर',
         quantity: Number(printFormData.quantity || 1),
-        unitPrice: 0,
-        totalPrice: 0,
         stage: 'नयाँ',
         currentDepartmentCode: 'design',
         priority: printFormData.priority,
@@ -241,8 +238,6 @@ export const NewOrderPage: React.FC = () => {
         jobTitle: productFormData.orderTitle.trim(),
         paperType: 'सामान / स्टोर आपूर्ति',
         quantity: activeProductRows.length,
-        unitPrice: 0,
-        totalPrice: 0,
         stage: 'नयाँ',
         currentDepartmentCode: 'store',
         priority: productFormData.priority,

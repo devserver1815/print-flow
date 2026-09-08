@@ -1176,13 +1176,7 @@ export const SetupPage: React.FC<{ section?: 'items' | 'staff' | 'permissions'; 
                       </td>
                       <td className="py-3 px-4">
                         {emp.department ? (
-                          <span
-                            className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold"
-                            style={{
-                              backgroundColor: `${emp.department.color || '#475569'}20`,
-                              color: emp.department.color || '#475569',
-                            }}
-                          >
+                          <span className="inline-flex items-center rounded-full bg-stone-100 px-2 py-0.5 text-[10px] font-semibold text-stone-700">
                             {emp.department.nameNepali}
                           </span>
                         ) : (

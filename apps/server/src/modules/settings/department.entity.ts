@@ -12,7 +12,7 @@ export class DepartmentEntity extends BaseEntity {
   @Column({ type: 'varchar', length: 64, name: 'icon_key', default: 'layers-3' })
   iconKey: string;
 
-  @Column({ type: 'varchar', length: 20, default: '#0d9488' })
+  @Column({ type: 'varchar', length: 7, default: '#0d9488' })
   color: string;
 
   @Column({ type: 'uuid', name: 'head_user_id', nullable: true })

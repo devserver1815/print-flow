@@ -16,8 +16,9 @@ import { Card } from '../../components/Card';
 import { Button } from '../../components/Button';
 import { Badge } from '../../components/Badge';
 import { Table, Column } from '../../components/Table';
+import { TableToolbar } from '../../components/TableToolbar';
 import { api, JobOrder } from '../../services/api';
-import { t, toNepaliDigits, formatNepaliCurrency } from '../../locales/i18n';
+import { t, toNepaliDigits } from '../../locales/i18n';
 import { getDueTiming, DueCategory } from '../../utils/dueTiming';
 
 export const DueOrdersPage: React.FC = () => {
@@ -130,14 +131,11 @@ export const DueOrdersPage: React.FC = () => {
       ),
     },
     {
-      header: 'परिमाण / दर',
+      header: 'परिमाण',
       accessor: (row) => (
         <div>
           <p className="font-bold text-stone-800">
             {toNepaliDigits(row.quantity)} थान
-          </p>
-          <p className="text-xs text-stone-500 font-mono">
-            {formatNepaliCurrency(row.totalPrice)}
           </p>
         </div>
       ),
@@ -299,41 +297,14 @@ export const DueOrdersPage: React.FC = () => {
       </div>
 
       {/* Main Table Card */}
-      <Card className="p-4 sm:p-5 border border-stone-200 space-y-4">
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-          <div className="relative w-full sm:w-80">
-            <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="अर्डर नं., काम वा ग्राहकबाट खोज्नुहोस्..."
-              className="w-full text-xs sm:text-sm pl-10 pr-4 py-2 rounded-none bg-stone-50 border border-stone-200 text-stone-900 font-medium placeholder:text-stone-400 focus:outline-none focus:bg-white focus:ring-2 focus:ring-stone-900/10 focus:border-stone-900 shadow-xs transition-all"
-            />
-          </div>
-
-          <div className="flex items-center gap-2">
-            {selectedFilter !== 'all' && (
-              <button
-                type="button"
-                onClick={() => setSelectedFilter('all')}
-                className="text-xs font-semibold text-stone-700 hover:text-stone-950 underline"
-              >
-                फिल्टर हटाउनुहोस्
-              </button>
-            )}
-            <p className="text-xs text-stone-500">
-              देखाउँदै: <strong className="font-mono font-bold text-stone-900">{toNepaliDigits(filteredOrders.length)}</strong> वटा अर्डर
-            </p>
-          </div>
-        </div>
-
+      <Card className="border border-stone-200">
         <Table<JobOrder>
           columns={columns}
           data={filteredOrders}
           keyExtractor={(row) => row.id}
           loading={isLoading}
           emptyMessage="यो फिल्टरमा कुनै पनि सक्रिय अर्डर फेला परेन।"
+          toolbar={<TableToolbar search={search} setSearch={setSearch} placeholder="अर्डर नं., काम वा ग्राहकबाट खोज्नुहोस्..." filters={<>{(['all', 'overdue', 'today', 'soon', 'scheduled'] as const).map(filter => <button key={filter} type="button" onClick={() => setSelectedFilter(filter)} className={`px-2 py-1 text-xs ${selectedFilter === filter ? 'bg-stone-900 text-white' : 'text-stone-600 hover:bg-stone-100'}`}>{filter === 'all' ? 'सबै' : filter === 'overdue' ? 'ढिला' : filter === 'today' ? 'आज' : filter === 'soon' ? 'नजिक' : 'तालिकाबद्ध'}</button>)}</>} count={<>देखाउँदै: <strong className="font-mono">{toNepaliDigits(filteredOrders.length)}</strong> वटा अर्डर</>} />}
         />
       </Card>
     </div>

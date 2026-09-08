@@ -1,372 +1,60 @@
-import React, { useState } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import {
-  Kanban,
-  Layers,
-  Printer,
-  Scissors,
-  Truck,
-  ArrowRight,
-  Clock,
-  User,
-  CheckCircle2,
-  RotateCw,
-  Plus,
-  Search,
-  Filter,
-} from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ArrowRight, Clock, Package, Search, UserCheck, UserMinus } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { PageHeader } from '../../components/PageHeader';
-import { Card } from '../../components/Card';
-import { Button } from '../../components/Button';
+import { api, Department, JobOrder } from '../../services/api';
+import { useAuth } from '../../context/AuthContext';
 import { Badge } from '../../components/Badge';
-import { api, JobOrder, getActiveRole } from '../../services/api';
-import { t, toNepaliDigits, formatNepaliCurrency } from '../../locales/i18n';
+import { Button } from '../../components/Button';
+import { Modal } from '../../components/Modal';
+import { PageHeader } from '../../components/PageHeader';
 import { getDueTiming } from '../../utils/dueTiming';
+import { toNepaliDigits } from '../../locales/i18n';
 
-interface ProductionStageConfig {
-  key: string;
-  code: string;
-  stepNumber: string;
-  name: string;
-  subtitle: string;
-  icon: React.ReactNode;
-  headerBg: string;
-  badgeTone: 'blue' | 'teal' | 'purple' | 'emerald';
-  nextStage: string;
-  nextActionLabel: string;
-}
-
-const PRODUCTION_STAGES: ProductionStageConfig[] = [
-  {
-    key: 'stage-design',
-    code: 'design',
-    stepNumber: '१',
-    name: 'डिजाइन तथा पूर्व-प्रेस',
-    subtitle: 'कम्प्युटर डिजाइन, लेआउट, कलर सेपरेसन तथा प्रुफिङ',
-    icon: <Layers className="w-5 h-5 text-stone-800" />,
-    headerBg: 'border-b border-stone-200 bg-stone-50/80',
-    badgeTone: 'blue',
-    nextStage: 'प्लेट',
-    nextActionLabel: 'प्लेट / छपाईमा लैजानुहोस्',
-  },
-  {
-    key: 'stage-print',
-    code: 'print',
-    stepNumber: '२',
-    name: 'प्लेट तथा अफसेट छपाई',
-    subtitle: 'सीटीपी प्लेट मेकिङ, मेशिन सेटअप तथा प्रेस रन',
-    icon: <Printer className="w-5 h-5 text-stone-800" />,
-    headerBg: 'border-b border-stone-200 bg-stone-50/80',
-    badgeTone: 'teal',
-    nextStage: 'फिनिसिङ',
-    nextActionLabel: 'फिनिसिङमा पठाउनुहोस्',
-  },
-  {
-    key: 'stage-post-print',
-    code: 'post_print',
-    stepNumber: '३',
-    name: 'फिनिसिङ तथा बाइन्डिङ',
-    subtitle: 'कटिङ, फोल्डिङ, लेमिनेसन, नम्बरिङ तथा बाइन्डिङ',
-    icon: <Scissors className="w-5 h-5 text-stone-800" />,
-    headerBg: 'border-b border-stone-200 bg-stone-50/80',
-    badgeTone: 'purple',
-    nextStage: 'सम्पन्न',
-    nextActionLabel: 'डेलिभरी / सम्पन्न गर्नुहोस्',
-  },
-  {
-    key: 'stage-delivery',
-    code: 'delivery',
-    stepNumber: '४',
-    name: 'प्याकिङ तथा डेलिभरी',
-    subtitle: 'अन्तिम क्वालिटी चेक, बक्स प्याकिङ तथा ग्राहक वितरण',
-    icon: <Truck className="w-5 h-5 text-stone-800" />,
-    headerBg: 'border-b border-stone-200 bg-stone-50/80',
-    badgeTone: 'emerald',
-    nextStage: 'सम्पन्न',
-    nextActionLabel: 'सम्पन्न प्रमाणित गर्नुहोस्',
-  },
+const priorityRank: Record<string, number> = { urgent: 0, rush: 1, standard: 2 };
+const defaultDepartments: Department[] = [
+  { id: 'design', code: 'design', nameNepali: 'डिजाइन', iconKey: '', color: '#dbeafe', sortOrder: 1, isActive: true },
+  { id: 'print', code: 'print', nameNepali: 'प्रेस', iconKey: '', color: '#dcfce7', sortOrder: 2, isActive: true },
+  { id: 'post-print', code: 'post_print', nameNepali: 'फिनिसिङ', iconKey: '', color: '#fef3c7', sortOrder: 3, isActive: true },
+  { id: 'delivery', code: 'delivery', nameNepali: 'डेलिभरी', iconKey: '', color: '#fce7f3', sortOrder: 4, isActive: true },
 ];
 
-export const ProductionMapPage: React.FC = () => {
-  const queryClient = useQueryClient();
-  const [search, setSearch] = useState('');
-
-  const { data: orders = [], isLoading: loadingOrders, refetch } = useQuery({
-    queryKey: ['orders'],
-    queryFn: api.getOrders,
-  });
-
-  const updateStatusMutation = useMutation({
-    mutationFn: ({ id, stage }: { id: string; stage: string }) =>
-      api.updateOrderStatus(id, stage),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['orders'] });
-    },
-    onError: (err: any) => {
-      alert(err.message || 'स्थिति अद्यावधिक गर्न सकिएन');
-    },
-  });
-
-  // Filter orders by 4 stages
-  const getStageOrders = (stageCode: string) => {
-    return orders.filter((order) => {
-      // Completed orders go to Completed archive
-      if (order.stage === 'सम्पन्न' || order.status === 'completed') return false;
-
-      // Filter by search query if present
-      if (search.trim()) {
-        const q = search.toLowerCase();
-        const matches =
-          order.jobTitle.toLowerCase().includes(q) ||
-          order.customerName.toLowerCase().includes(q) ||
-          order.orderNumber.toLowerCase().includes(q);
-        if (!matches) return false;
-      }
-
-      // Check currentDepartmentCode or stage
-      if (order.currentDepartmentCode) {
-        if (order.currentDepartmentCode === stageCode) return true;
-      }
-
-      // Fallback stage to department mapping
-      if (stageCode === 'design') return order.stage === 'नयाँ' || order.stage === 'डिजाइन';
-      if (stageCode === 'print') return order.stage === 'प्लेट' || order.stage === 'छपाई';
-      if (stageCode === 'post_print') return order.stage === 'फिनिसिङ';
-      if (stageCode === 'delivery') return order.stage === 'डेलिभरी' as any;
-      return false;
-    });
-  };
-
-  const activeOrdersCount = orders.filter((o) => o.stage !== 'सम्पन्न').length;
-  const completedOrdersCount = orders.filter((o) => o.stage === 'सम्पन्न').length;
-
-  return (
-    <div className="space-y-5 w-full min-w-0">
-      {/* Top Header */}
-      <PageHeader
-        title={t.productionMap.title}
-        subtitle="२ पङ्क्ति र २ स्तम्भमा व्यवस्थित उत्पादन कार्यप्रवाह तथा प्रत्यक्ष कानबान बोर्ड"
-        action={
-          <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => refetch()}
-              icon={<RotateCw className="w-4 h-4" />}
-            >
-              {t.common.refresh}
-            </Button>
-            <Link to="/orders/new">
-              <Button
-                variant="primary"
-                size="sm"
-                icon={<Plus className="w-4 h-4" />}
-              >
-                {t.nav.newOrder}
-              </Button>
-            </Link>
-          </div>
-        }
-      />
-
-      {/* Quick Summary & Search Strip */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3.5 bg-white p-3.5 rounded-none border border-stone-200 shadow-xs">
-        {/* Metric Badges */}
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-none bg-stone-900 text-white text-xs font-semibold shadow-xs">
-            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-            <span>कुल सक्रिय अर्डरहरू: <strong className="font-mono">{toNepaliDigits(activeOrdersCount)}</strong></span>
-          </div>
-          <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-none bg-stone-100 border border-stone-200 text-xs font-semibold text-stone-700">
-            <span>डिजाइन: <strong className="font-mono">{toNepaliDigits(getStageOrders('design').length)}</strong></span>
-          </div>
-          <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-none bg-stone-100 border border-stone-200 text-xs font-semibold text-stone-700">
-            <span>प्रेस: <strong className="font-mono">{toNepaliDigits(getStageOrders('print').length)}</strong></span>
-          </div>
-          <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-none bg-stone-100 border border-stone-200 text-xs font-semibold text-stone-700">
-            <span>फिनिसिङ: <strong className="font-mono">{toNepaliDigits(getStageOrders('post_print').length)}</strong></span>
-          </div>
-          <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-none bg-stone-100 border border-stone-200 text-xs font-semibold text-stone-700">
-            <span>सम्पन्न: <strong className="font-mono">{toNepaliDigits(completedOrdersCount)}</strong></span>
-          </div>
-        </div>
-
-        {/* In-Map Search Input */}
-        <div className="relative w-full md:w-72">
-          <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="अर्डर नं., काम वा ग्राहकबाट खोज्नुहोस्..."
-            className="w-full text-xs sm:text-sm pl-9 pr-3.5 py-2 rounded-none bg-stone-50 border border-stone-200 text-stone-900 font-medium placeholder:text-stone-400 focus:outline-none focus:bg-white focus:ring-2 focus:ring-stone-900/10 focus:border-stone-900 shadow-xs transition-all"
-          />
-        </div>
-      </div>
-
-      {/* ========================================================================= */}
-      {/* 2 ROWS x 2 COLUMNS STAGES GRID (उत्पादन चरणहरू - २ स्तम्भ x २ पङ्क्ति)      */}
-      {/* ========================================================================= */}
-      <div className="grid grid-cols-1 xl:grid-cols-2 gap-5 w-full min-w-0">
-        {PRODUCTION_STAGES.map((stage) => {
-          const stageOrders = getStageOrders(stage.code);
-
-          return (
-            <div
-              key={stage.key}
-              className="bg-white border border-stone-200 rounded-none shadow-xs overflow-hidden flex flex-col h-[660px] min-w-0 production-section"
-            >
-              {/* Stage Header Banner */}
-              <div
-                className={`p-3.5 border-b flex items-center justify-between gap-2 h-[100px] shrink-0 ${stage.headerBg}`}
-              >
-                <div className="flex items-center gap-3">
-                  <div className="w-7 h-7 rounded-none bg-stone-900 text-white flex items-center justify-center font-bold text-xs shadow-xs">
-                    {stage.stepNumber}
-                  </div>
-                  <div>
-                    <h3 className="font-bold text-stone-900 text-sm sm:text-base flex items-center gap-2">
-                      {stage.icon}
-                      <span>{stage.name}</span>
-                    </h3>
-                    <p className="text-[11px] text-stone-500 mt-0.5 font-medium">
-                      {stage.subtitle}
-                    </p>
-                  </div>
-                </div>
-
-                <Badge variant={stageOrders.length > 0 ? stage.badgeTone : 'slate'}>
-                  {stageOrders.length > 0
-                    ? `${toNepaliDigits(stageOrders.length)} अर्डर सक्रिय`
-                    : 'खाली छ'}
-                </Badge>
-              </div>
-
-              {/* Stage Content Container */}
-              <div tabIndex={0} role="region" aria-label={`${stage.name}: ${t.rearrangement.scroll}`} className="p-3 flex-1 min-h-0 overflow-x-auto overflow-y-hidden bg-[#fbfbf9] production-scroll">
-                {loadingOrders ? (
-                  <div className="py-16 text-center text-xs text-stone-400 font-medium">
-                    {t.common.loading}
-                  </div>
-                ) : stageOrders.length === 0 ? (
-                  <div className="py-16 text-center text-xs text-stone-400 font-medium px-4 border border-dashed border-stone-300 bg-white rounded-none">
-                    <CheckCircle2 className="w-7 h-7 mx-auto text-stone-300 mb-2" />
-                    <p className="font-bold text-stone-700">
-                      यस चरणमा हाल कुनै सक्रिय अर्डर छैन।
-                    </p>
-                    <p className="text-[11px] text-stone-500 mt-1">
-                      अघिल्लो चरणबाट अर्डर पठाउँदा वा नयाँ अर्डर सुरु गर्दा यहाँ सूचीकृत हुन्छ।
-                    </p>
-                  </div>
-                ) : (
-                  /* Two fixed rows, with additional columns scrolling horizontally. */
-                  <div className="production-card-grid">
-                    {stageOrders.map((order) => {
-                      const due = getDueTiming(order.deliveryDate);
-
-                      return (
-                        <div
-                          key={order.id}
-                          className="p-3 min-w-0 overflow-hidden border border-stone-200 hover:border-stone-900 transition-all bg-white shadow-xs rounded-none flex flex-col justify-between gap-2 group"
-                        >
-                          {/* Card Top: Order Number, Tracking, & Priority */}
-                          <div>
-                            <div className="flex items-center justify-between gap-1 mb-1.5">
-                              <Link
-                                to={`/order-status/${encodeURIComponent(order.orderNumber)}`}
-                                className="font-mono text-xs font-black text-stone-950 hover:underline"
-                              >
-                                {order.orderNumber}
-                              </Link>
-                              <div className="flex items-center gap-1">
-                                {order.priority === 'urgent' && (
-                                  <Badge variant="rose">अति जरुरी</Badge>
-                                )}
-                                {order.priority === 'rush' && (
-                                  <Badge variant="amber">छिटो</Badge>
-                                )}
-                                <Badge variant="slate">{order.stage}</Badge>
-                              </div>
-                            </div>
-
-                            {/* Job Title */}
-                            <h4 className="font-bold text-stone-900 text-sm leading-snug line-clamp-2">
-                              {order.jobTitle}
-                            </h4>
-
-                            {/* Customer Details */}
-                            <div className="flex items-center gap-1.5 text-xs text-stone-600 mt-1.5">
-                              <User className="w-3.5 h-3.5 text-stone-400 shrink-0" />
-                              <span className="truncate font-medium text-stone-800">{order.customerName}</span>
-                              {order.phone && (
-                                <span className="text-[10px] text-stone-500 font-mono">
-                                  ({order.phone})
-                                </span>
-                              )}
-                            </div>
-                          </div>
-
-                          {/* Technical Spec Pill */}
-                          <div className="bg-stone-50/80 p-2 rounded-none text-xs space-y-1 border border-stone-200/60">
-                            <div className="flex justify-between items-center text-stone-600">
-                              <span className="text-stone-500 text-[11px] font-medium">परिमाण:</span>
-                              <span className="font-bold text-stone-900">
-                                {toNepaliDigits(order.quantity)} थान
-                              </span>
-                            </div>
-                            {order.paperType && (
-                              <div className="flex justify-between items-center text-stone-600">
-                                <span className="text-stone-500 text-[11px] font-medium">कागज:</span>
-                                <span
-                                  className="font-semibold text-stone-800 truncate max-w-[130px] text-[11px]"
-                                  title={order.paperType}
-                                >
-                                  {order.paperType}
-                                </span>
-                              </div>
-                            )}
-                            <div className="flex justify-between items-center text-stone-600">
-                              <span className="text-stone-500 text-[11px] font-medium">कुल रकम:</span>
-                              <span className="font-black text-stone-950 text-[11px] font-mono">
-                                {formatNepaliCurrency(order.totalPrice)}
-                              </span>
-                            </div>
-                          </div>
-
-                          {/* Bottom Row: Due timing and Next Action Button */}
-                          <div className="pt-2 border-t border-stone-100 flex flex-wrap items-center justify-between gap-1">
-                            <div className="flex items-center gap-1 text-[11px]">
-                              <Clock className="w-3.5 h-3.5 text-stone-400 shrink-0" />
-                              <span className={`text-[11px] font-semibold ${due.tone}`}>{due.label}</span>
-                            </div>
-
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              disabled={updateStatusMutation.isPending}
-                              onClick={() =>
-                                updateStatusMutation.mutate({
-                                  id: order.id,
-                                  stage: stage.nextStage,
-                                })
-                              }
-                              className="text-[11px] py-1 px-2.5 h-7 border-stone-800 text-stone-900 hover:bg-stone-900 hover:text-white font-bold transition-all"
-                            >
-                              <span>{stage.nextActionLabel}</span>
-                              <ArrowRight className="w-3 h-3 ml-1" />
-                            </Button>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
+const orderSort = (a: JobOrder, b: JobOrder) => {
+  const deadline = Date.parse(a.deliveryDate || '9999-12-31') - Date.parse(b.deliveryDate || '9999-12-31');
+  if (deadline) return deadline;
+  return (priorityRank[a.priority || 'standard'] ?? 2) - (priorityRank[b.priority || 'standard'] ?? 2);
 };
+
+export function ProductionMapPage() {
+  const queryClient = useQueryClient();
+  const { user } = useAuth();
+  const [search, setSearch] = useState('');
+  const [selected, setSelected] = useState<JobOrder | null>(null);
+  const { data: orders = [], isLoading, refetch } = useQuery({ queryKey: ['orders'], queryFn: api.getOrders });
+  const { data: storedDepartments = [] } = useQuery({ queryKey: ['departments'], queryFn: api.getDepartments });
+  const departments = (storedDepartments.length ? storedDepartments : defaultDepartments).filter(item => item.isActive).sort((a, b) => a.sortOrder - b.sortOrder);
+  const refresh = () => { queryClient.invalidateQueries({ queryKey: ['orders'] }); queryClient.invalidateQueries({ queryKey: ['order'] }); };
+  const takeTask = useMutation({ mutationFn: api.takeOrderOwnership, onSuccess: (order) => { refresh(); setSelected(order); } });
+  const dropTask = useMutation({ mutationFn: api.dropOrderOwnership, onSuccess: (order) => { refresh(); setSelected(order); } });
+  const moveTask = useMutation({ mutationFn: ({ id, departmentCode }: { id: string; departmentCode: string }) => api.moveOrderToDepartment(id, departmentCode), onSuccess: () => { refresh(); setSelected(null); } });
+  const isAdmin = user?.role === 'admin';
+  const visibleOrders = useMemo(() => orders.filter(order => order.stage !== 'सम्पन्न' && `${order.orderNumber} ${order.jobTitle} ${order.customerName}`.toLowerCase().includes(search.toLowerCase())), [orders, search]);
+  const ordersFor = (department: Department) => visibleOrders.filter(order => order.currentDepartmentCode === department.code).sort(orderSort);
+  const nextDepartment = selected ? departments[departments.findIndex(item => item.code === selected.currentDepartmentCode) + 1] : undefined;
+
+  return <div className="space-y-4">
+    <PageHeader title="उत्पादन बोर्ड" subtitle="विभाग क्रम, प्राथमिकता र डेलिभरी मितिअनुसार काम" action={<Button variant="outline" size="sm" onClick={() => refetch()}>ताजा गर्नुहोस्</Button>} />
+    <div className="flex flex-wrap items-center gap-3 border border-stone-200 bg-white px-3 py-2.5"><span className="bg-stone-900 px-2.5 py-1.5 text-xs font-bold text-white">सक्रिय {toNepaliDigits(visibleOrders.length)}</span>{departments.map(department => <span key={department.id} className="text-xs text-stone-600">{department.nameNepali}: <strong>{toNepaliDigits(ordersFor(department).length)}</strong></span>)}<label className="relative ml-auto min-w-[220px] flex-1 sm:max-w-xs"><Search className="absolute left-2.5 top-2 h-4 w-4 text-stone-400" /><input value={search} onChange={event => setSearch(event.target.value)} placeholder="अर्डर वा काम खोज्नुहोस्" className="w-full border-0 bg-transparent py-1.5 pl-8 text-xs outline-none" /></label></div>
+    <div className="grid gap-4" style={{ gridTemplateColumns: `repeat(${Math.max(1, departments.length)}, minmax(250px, 1fr))` }}>
+      {departments.map((department, index) => { const stageOrders = ordersFor(department); return <section key={department.id} className="flex min-h-[560px] flex-col border border-stone-300" style={{ backgroundColor: department.color || '#f8fafc' }}><header className="border-b-4 border-stone-900 bg-white/70 p-3"><div className="flex items-center justify-between"><div><h2 className="text-sm font-black">{toNepaliDigits(index + 1)}. {department.nameNepali}</h2><p className="text-[10px] text-stone-500">{department.code}</p></div><Badge variant={stageOrders.length ? 'teal' : 'slate'}>{toNepaliDigits(stageOrders.length)}</Badge></div></header><div className="flex-1 space-y-2 overflow-y-auto p-2.5">{isLoading ? <p className="p-4 text-center text-xs text-stone-500">लोड हुँदैछ...</p> : stageOrders.length ? stageOrders.map(order => <TaskCard key={order.id} order={order} currentUserId={user?.id} onOpen={() => setSelected(order)} onTake={() => takeTask.mutate(order.id)} onDrop={() => dropTask.mutate(order.id)} pending={takeTask.isPending || dropTask.isPending} />) : <div className="border border-dashed border-stone-300 bg-white/80 p-6 text-center text-xs text-stone-400">यस विभागमा काम छैन</div>}</div></section>; })}
+    </div>
+    <Modal isOpen={!!selected} onClose={() => setSelected(null)} title={selected?.orderNumber || 'अर्डर'}>{selected && <div className="space-y-4"><div className="flex items-start justify-between gap-3"><div><h3 className="text-lg font-bold">{selected.jobTitle}</h3><p className="mt-1 text-xs text-stone-500">{selected.customerName} · {toNepaliDigits(selected.quantity)} थान · {selected.paperType}</p></div><Badge variant="slate">{selected.stage}</Badge></div><div className="grid grid-cols-2 gap-3 border-y border-stone-200 py-3 text-xs"><p><span className="block text-stone-500">डेलिभरी</span><strong>{selected.deliveryDate || 'तोकिएको छैन'}</strong></p><p><span className="block text-stone-500">जिम्मेवारी</span><strong>{selected.assignedToEmployee?.nameNepali || 'लिइएको छैन'}</strong></p></div><div className="flex flex-wrap gap-2"><Link to={`/orders/${selected.id}`}><Button size="sm">विस्तृत विवरण</Button></Link><Link to={`/order-status/${encodeURIComponent(selected.orderNumber)}`}><Button size="sm" variant="outline">स्थिति पृष्ठ</Button></Link>{isAdmin && nextDepartment && selected.assignedToEmployeeId === user?.id && <Button size="sm" variant="outline" icon={<ArrowRight size={14} />} disabled={moveTask.isPending} onClick={() => moveTask.mutate({ id: selected.id, departmentCode: nextDepartment.code })}>{nextDepartment.nameNepali} मा पठाउनुहोस्</Button>}{isAdmin && nextDepartment && selected.assignedToEmployeeId !== user?.id && <p className="self-center text-xs text-stone-500">अर्को चरणमा पठाउन पहिले यो काम लिनुहोस्।</p>}</div></div>}</Modal>
+  </div>;
+}
+
+function TaskCard({ order, currentUserId, onOpen, onTake, onDrop, pending }: { order: JobOrder; currentUserId?: string; onOpen: () => void; onTake: () => void; onDrop: () => void; pending: boolean }) {
+  const due = getDueTiming(order.deliveryDate);
+  const pickedByMe = !!currentUserId && order.assignedToEmployeeId === currentUserId;
+  const picked = !!order.assignedToEmployeeId;
+  return <article className="border border-stone-300 bg-white p-3 shadow-xs"><button onClick={onOpen} className="w-full text-left"><div className="flex items-start justify-between gap-2"><span className="font-mono text-[11px] font-black">{order.orderNumber}</span>{order.priority === 'urgent' && <Badge variant="rose">जरुरी</Badge>}{order.priority === 'rush' && <Badge variant="amber">छिटो</Badge>}</div><h3 className="mt-1 line-clamp-2 text-sm font-bold leading-5">{order.jobTitle}</h3><div className="mt-3 flex items-center justify-between border-t border-stone-100 pt-2 text-[11px]"><span className="inline-flex items-center gap-1 text-stone-600"><Package size={12} />{toNepaliDigits(order.quantity)}</span><span className={`inline-flex items-center gap-1 font-semibold ${due.tone}`}><Clock size={12} />{due.label}</span></div></button><div className="mt-2 border-t border-stone-100 pt-2">{pickedByMe ? <Button size="sm" variant="outline" className="w-full" icon={<UserMinus size={13} />} disabled={pending} onClick={onDrop}>काम छोड्नुहोस्</Button> : picked ? <p className="flex items-center gap-1 text-[11px] font-semibold text-teal-700"><UserCheck size={13} />लिइएको काम</p> : <Button size="sm" variant="primary" className="w-full" icon={<UserCheck size={13} />} disabled={pending} onClick={onTake}>काम लिनुहोस्</Button>}</div></article>;
+}

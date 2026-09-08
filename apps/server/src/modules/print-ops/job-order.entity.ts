@@ -53,12 +53,6 @@ export class JobOrderEntity extends BaseEntity {
   @Column({ type: 'int', default: 1 })
   quantity: number;
 
-  @Column({ type: 'decimal', precision: 12, scale: 2, name: 'unit_price', default: 0 })
-  unitPrice: number;
-
-  @Column({ type: 'decimal', precision: 12, scale: 2, name: 'total_price', default: 0 })
-  totalPrice: number;
-
   @Column({ type: 'varchar', length: 50, default: 'नयाँ' })
   stage: JobOrderStage;
 

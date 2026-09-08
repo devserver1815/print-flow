@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { Button } from './Button';
 
@@ -23,18 +24,20 @@ export const Modal: React.FC<ModalProps> = ({
     };
     if (isOpen) {
       document.body.style.overflow = 'hidden';
+      document.body.classList.add('has-app-modal');
       window.addEventListener('keydown', handleKeyDown);
     }
     return () => {
       document.body.style.overflow = 'unset';
+      document.body.classList.remove('has-app-modal');
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-900/60 backdrop-blur-xs animate-fadeIn">
+  return createPortal(
+    <div className="fixed inset-y-0 left-64 right-0 z-50 flex items-center justify-center p-4 bg-transparent">
       <div className="bg-white w-full max-w-lg rounded-none shadow-2xl border border-stone-200 overflow-hidden">
         {/* Modal Header */}
         <div className="px-6 py-4 border-b border-stone-100 flex items-center justify-between">
@@ -57,6 +60,7 @@ export const Modal: React.FC<ModalProps> = ({
           </div>
         )}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };

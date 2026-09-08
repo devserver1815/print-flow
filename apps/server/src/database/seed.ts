@@ -33,12 +33,12 @@ export async function seedDatabase(): Promise<void> {
   if (existingDepts === 0) {
     console.log('🌱 Seeding departments...');
     const deptsToInsert = [
-      { code: 'admin', nameNepali: 'प्रशासन तथा व्यवस्थापन', iconKey: 'shield', color: '#475569', sortOrder: 10 },
-      { code: 'design', nameNepali: 'डिजाइन शाखा (Design)', iconKey: 'palette', color: '#8b5cf6', sortOrder: 20 },
-      { code: 'print', nameNepali: 'छपाई तथा प्रेस शाखा (Print)', iconKey: 'printer', color: '#0d9488', sortOrder: 30 },
-      { code: 'post_print', nameNepali: 'बाइन्डिङ तथा फिनिसिङ (Finishing)', iconKey: 'package-check', color: '#f59e0b', sortOrder: 40 },
-      { code: 'delivery', nameNepali: 'डेलिभरी तथा वितरण (Dispatch)', iconKey: 'truck', color: '#10b981', sortOrder: 50 },
-      { code: 'accounting', nameNepali: 'लेखा तथा बिलिङ शाखा (Accounts)', iconKey: 'file-text', color: '#0284c7', sortOrder: 60 },
+        { code: 'admin', nameNepali: 'प्रशासन तथा व्यवस्थापन', iconKey: 'shield', color: '#e2e8f0', sortOrder: 10 },
+        { code: 'design', nameNepali: 'डिजाइन शाखा (Design)', iconKey: 'palette', color: '#dbeafe', sortOrder: 20 },
+        { code: 'print', nameNepali: 'छपाई तथा प्रेस शाखा (Print)', iconKey: 'printer', color: '#dcfce7', sortOrder: 30 },
+        { code: 'post_print', nameNepali: 'बाइन्डिङ तथा फिनिसिङ (Finishing)', iconKey: 'package-check', color: '#fef3c7', sortOrder: 40 },
+        { code: 'delivery', nameNepali: 'डेलिभरी तथा वितरण (Dispatch)', iconKey: 'truck', color: '#fce7f3', sortOrder: 50 },
+        { code: 'accounting', nameNepali: 'लेखा तथा बिलिङ शाखा (Accounts)', iconKey: 'file-text', color: '#ede9fe', sortOrder: 60 },
     ];
     for (const d of deptsToInsert) {
       const saved = await deptRepo.save(deptRepo.create(d));

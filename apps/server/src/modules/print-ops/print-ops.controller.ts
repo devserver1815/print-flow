@@ -66,6 +66,30 @@ export class PrintOpsController {
     }
   }
 
+  async takeOrderOwnership(req: Request, res: Response) {
+    try {
+      const order = await printOpsService.takeOrderOwnership(req.params.id, req.user);
+      return sendSuccess(res, order, 'अर्डरको जिम्मेवारी सफलतापूर्वक लिइयो');
+    } catch (error: any) {
+      return sendError(res, error.message || 'जिम्मेवारी लिन सकिएन', 400, error);
+    }
+  }
+
+  async dropOrderOwnership(req: Request, res: Response) {
+    try { return sendSuccess(res, await printOpsService.dropOrderOwnership(req.params.id, req.user), 'कामको जिम्मेवारी छोडियो'); }
+    catch (error: any) { return sendError(res, error.message || 'जिम्मेवारी छोड्न सकिएन', 400, error); }
+  }
+
+  async moveOrderToDepartment(req: Request, res: Response) {
+    try { return sendSuccess(res, await printOpsService.moveOrderToDepartment(req.params.id, req.body.departmentCode, req.user), 'अर्डर अर्को चरणमा पठाइयो'); }
+    catch (error: any) { return sendError(res, error.message || 'अर्को चरणमा पठाउन सकिएन', 400, error); }
+  }
+
+  async addOrderNote(req: Request, res: Response) {
+    try { return sendSuccess(res, await printOpsService.addOrderNote(req.params.id, req.body.note, req.user), 'टिप्पणी सुरक्षित भयो', 201); }
+    catch (error: any) { return sendError(res, error.message || 'टिप्पणी सुरक्षित गर्न सकिएन', 400, error); }
+  }
+
   async getPaperStocks(req: Request, res: Response) {
     try {
       const stocks = await printOpsService.getAllPaperStocks();

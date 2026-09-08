@@ -15,6 +15,7 @@ import { CustomersPage } from '../modules/customers/CustomersPage';
 import { LoginPage } from '../modules/auth/LoginPage';
 import { OrderStatusPage } from '../modules/print-ops/OrderStatusPage';
 import { PublicOrderStatusPage } from '../modules/print-ops/PublicOrderStatusPage';
+import { JobOrderDetailPage } from '../modules/print-ops/JobOrderDetailPage';
 import { useAuth } from '../context/AuthContext';
 import { Loader2, ShieldAlert } from 'lucide-react';
 import { Card } from '../components/Card';
@@ -116,6 +117,14 @@ export const router = createBrowserRouter([
         element: (
           <ProtectedRoute permission="orders.view">
             <OrdersPage />
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: 'orders/:id',
+        element: (
+          <ProtectedRoute permission="orders.view">
+            <JobOrderDetailPage />
           </ProtectedRoute>
         ),
       },

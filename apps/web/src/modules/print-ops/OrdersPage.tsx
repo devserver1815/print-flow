@@ -11,7 +11,7 @@ import { TableToolbar } from '../../components/TableToolbar';
 import { Modal } from '../../components/Modal';
 import { Input } from '../../components/Input';
 import { Select } from '../../components/Select';
-import { t, toNepaliDigits, formatNepaliCurrency } from '../../locales/i18n';
+import { t, toNepaliDigits } from '../../locales/i18n';
 import { api, JobOrder } from '../../services/api';
 
 export const OrdersPage: React.FC = () => {
@@ -28,7 +28,6 @@ export const OrdersPage: React.FC = () => {
     phone: '',
     paperType: '१०० जीएसएम आर्ट पेपर',
     quantity: 1000,
-    unitPrice: 3.5,
     deliveryDate: new Date().toISOString().split('T')[0],
   });
 
@@ -48,7 +47,6 @@ export const OrdersPage: React.FC = () => {
         phone: '',
         paperType: '१०० जीएसएम आर्ट पेपर',
         quantity: 1000,
-        unitPrice: 3.5,
         deliveryDate: new Date().toISOString().split('T')[0],
       });
     },
@@ -149,14 +147,6 @@ export const OrdersPage: React.FC = () => {
       ),
     },
     {
-      header: t.orders.totalPrice,
-      accessor: (row) => (
-        <span className="font-bold text-stone-950 font-mono">
-          {formatNepaliCurrency(row.totalPrice)}
-        </span>
-      ),
-    },
-    {
       header: t.orders.stage,
       accessor: (row) => (
         <Badge variant={stageBadgeVariant(row.stage)}>{row.stage}</Badge>
@@ -213,7 +203,6 @@ export const OrdersPage: React.FC = () => {
     e.preventDefault();
     createOrderMutation.mutate({
       ...form,
-      totalPrice: form.quantity * form.unitPrice,
       stage: 'नयाँ',
     });
   };
@@ -265,7 +254,7 @@ export const OrdersPage: React.FC = () => {
             onChange={(e) => setForm({ ...form, jobTitle: e.target.value })}
             required
           />
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
             <Input
               label={t.orders.customerName}
               placeholder="ग्राहक / फर्मको नाम"
@@ -300,20 +289,6 @@ export const OrdersPage: React.FC = () => {
               onChange={(e) => setForm({ ...form, quantity: Number(e.target.value) })}
               required
             />
-            <Input
-              type="number"
-              step="0.1"
-              label={t.orders.unitPrice}
-              value={form.unitPrice}
-              onChange={(e) => setForm({ ...form, unitPrice: Number(e.target.value) })}
-              required
-            />
-          </div>
-          <div className="p-3 bg-slate-50 border border-slate-200 rounded-none flex items-center justify-between text-sm">
-            <span className="text-slate-600 font-medium">{t.orders.totalPrice}:</span>
-            <span className="font-extrabold text-teal-700 text-base">
-              {formatNepaliCurrency(form.quantity * form.unitPrice)}
-            </span>
           </div>
           <Input
             type="date"

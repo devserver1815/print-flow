@@ -7,7 +7,6 @@ import {
   Calendar,
   Layers,
   FileCheck,
-  TrendingUp,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { PageHeader } from '../../components/PageHeader';
@@ -16,7 +15,7 @@ import { Badge } from '../../components/Badge';
 import { Table, Column } from '../../components/Table';
 import { TableToolbar } from '../../components/TableToolbar';
 import { api, JobOrder } from '../../services/api';
-import { t, toNepaliDigits, formatNepaliCurrency } from '../../locales/i18n';
+import { t, toNepaliDigits } from '../../locales/i18n';
 
 export const CompletedOrdersPage: React.FC = () => {
   const [search, setSearch] = useState('');
@@ -38,8 +37,6 @@ export const CompletedOrdersPage: React.FC = () => {
       order.orderNumber.toLowerCase().includes(q)
     );
   });
-
-  const totalValue = completedOrders.reduce((sum, o) => sum + Number(o.totalPrice || 0), 0);
 
   const columns: Column<JobOrder>[] = [
     {
@@ -94,14 +91,6 @@ export const CompletedOrdersPage: React.FC = () => {
       ),
     },
     {
-      header: t.orders.totalPrice,
-      accessor: (row) => (
-        <span className="font-black text-stone-900 font-mono">
-          {formatNepaliCurrency(row.totalPrice)}
-        </span>
-      ),
-    },
-    {
       header: 'डेलिभरी मिति',
       accessor: (row) => (
         <span className="text-xs text-stone-600 font-medium flex items-center gap-1">
@@ -129,7 +118,7 @@ export const CompletedOrdersPage: React.FC = () => {
       />
 
       {/* Summary KPI Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <Card className="p-4 border border-stone-200 shadow-xs flex items-center justify-between">
           <div>
             <p className="text-xs font-semibold text-stone-500">कुल सम्पन्न अर्डरहरू</p>
@@ -142,17 +131,6 @@ export const CompletedOrdersPage: React.FC = () => {
           </div>
         </Card>
 
-        <Card className="p-4 border border-stone-200 shadow-xs flex items-center justify-between">
-          <div>
-            <p className="text-xs font-semibold text-stone-500">सम्पन्न अर्डरहरूको कुल कारोबार</p>
-            <h3 className="text-2xl font-black text-stone-950 font-mono mt-1">
-              {formatNepaliCurrency(totalValue)}
-            </h3>
-          </div>
-          <div className="w-10 h-10 rounded-none bg-stone-100 text-stone-700 border border-stone-200 flex items-center justify-center">
-            <TrendingUp className="w-5 h-5" />
-          </div>
-        </Card>
 
         <Card className="p-4 border border-stone-200 shadow-xs flex items-center justify-between">
           <div>

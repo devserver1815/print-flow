@@ -13,7 +13,6 @@ export interface UserSession {
     id: string;
     nameNepali: string;
     code: string;
-    color: string;
   };
   permissions: string[];
 }
@@ -48,6 +47,7 @@ export interface Department {
   nameNepali: string;
   iconKey: string;
   color: string;
+  headUserId?: string;
   sortOrder: number;
   isActive: boolean;
 }
@@ -153,8 +153,6 @@ export interface JobOrder {
   phone?: string;
   paperType: string;
   quantity: number;
-  unitPrice: number;
-  totalPrice: number;
   stage: 'नयाँ' | 'डिजाइन' | 'प्लेट' | 'छपाई' | 'फिनिसिङ' | 'सम्पन्न' | 'रद्द';
   currentDepartmentCode?: string;
   status?: string;
@@ -453,6 +451,14 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify({ stage }),
     }),
+  takeOrderOwnership: (id: string) =>
+    fetchJson<JobOrder>(`${BASE_URL}/print-ops/orders/${id}/ownership`, { method: 'PATCH' }),
+  dropOrderOwnership: (id: string) =>
+    fetchJson<JobOrder>(`${BASE_URL}/print-ops/orders/${id}/ownership`, { method: 'DELETE' }),
+  moveOrderToDepartment: (id: string, departmentCode: string) =>
+    fetchJson<JobOrder>(`${BASE_URL}/print-ops/orders/${id}/department`, { method: 'PATCH', body: JSON.stringify({ departmentCode }) }),
+  addOrderNote: (id: string, note: string) =>
+    fetchJson<OrderActivity>(`${BASE_URL}/print-ops/orders/${id}/activities`, { method: 'POST', body: JSON.stringify({ note }) }),
 
   // Inventory
   getPaperStocks: () => fetchJson<PaperStock[]>(`${BASE_URL}/print-ops/inventory`),
