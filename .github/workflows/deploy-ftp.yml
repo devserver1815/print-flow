@@ -40,7 +40,11 @@ jobs:
           username: ${{ secrets.FTP_USERNAME }}
           password: ${{ secrets.FTP_PASSWORD }}
           local-dir: ./release/
-          server-dir: ${{ secrets.FTP_SERVER_DIR }}
+          # FTP paths are relative to the account's FTP root. Do not use a
+          # cPanel filesystem path such as /home1/topnepal.net/printflow.
+          # Use printflow/ when the FTP account opens at topnepal.net, or ./
+          # when the FTP account itself is restricted to that directory.
+          server-dir: ${{ secrets.FTP_SERVER_DIR || './' }}
           exclude: |
             **/.env*
             **/node_modules/**
