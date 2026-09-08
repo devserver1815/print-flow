@@ -13,6 +13,7 @@
     "build:web": "npm run build --workspace=apps/web",
     "build:server": "npm run build --workspace=apps/server",
     "build": "npm run build:web && npm run build:server",
+    "prepare:release": "node scripts/prepare-production-release.cjs",
     "start": "npm run start --workspace=apps/server",
     "migrate": "npm run migrate --workspace=apps/server"
   },

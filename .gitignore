@@ -6,6 +6,7 @@ dist/
 apps/server/dist/
 apps/server/public_html/*
 !apps/server/public_html/.gitkeep
+release/
 
 # Environment variables
 .env
