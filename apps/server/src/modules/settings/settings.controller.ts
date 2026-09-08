@@ -146,7 +146,8 @@ export class SettingsController {
       const customer = await settingsService.createCustomer(req.body);
       return sendSuccess(res, customer, 'नयाँ ग्राहक सफलतापूर्वक दर्ता भयो', 201);
     } catch (error: any) {
-      return sendError(res, 'ग्राहक दर्ता गर्न सकिएन', 400, error);
+      const status = error.message?.includes('डाटाबेस जडान आवश्यक') ? 503 : 400;
+      return sendError(res, error.message || 'ग्राहक दर्ता गर्न सकिएन', status, error);
     }
   }
 
@@ -156,7 +157,8 @@ export class SettingsController {
       const updated = await settingsService.updateCustomer(id, req.body);
       return sendSuccess(res, updated, 'ग्राहक विवरण सफलतापूर्वक अद्यावधिक गरियो');
     } catch (error: any) {
-      return sendError(res, 'ग्राहक अद्यावधिक गर्न सकिएन', 400, error);
+      const status = error.message?.includes('डाटाबेस जडान आवश्यक') ? 503 : 400;
+      return sendError(res, error.message || 'ग्राहक अद्यावधिक गर्न सकिएन', status, error);
     }
   }
 
@@ -166,7 +168,8 @@ export class SettingsController {
       await settingsService.deleteCustomer(id);
       return sendSuccess(res, null, 'ग्राहक हटाइयो');
     } catch (error: any) {
-      return sendError(res, 'ग्राहक हटाउन सकिएन', 400, error);
+      const status = error.message?.includes('डाटाबेस जडान आवश्यक') ? 503 : 400;
+      return sendError(res, error.message || 'ग्राहक हटाउन सकिएन', status, error);
     }
   }
 
@@ -242,6 +245,20 @@ export class SettingsController {
       return sendError(res, 'विभाग थप्न सकिएन', 400, error);
     }
   }
+  async updateDepartment(req: Request, res: Response) { try { return sendSuccess(res, await settingsService.updateDepartment(req.params.id, req.body), 'विभाग अद्यावधिक भयो'); } catch (error: any) { return sendError(res, 'विभाग अद्यावधिक गर्न सकिएन', 400, error); } }
+  async deleteDepartment(req: Request, res: Response) { try { await settingsService.deleteDepartment(req.params.id); return sendSuccess(res, null, 'विभाग निष्क्रिय बनाइयो'); } catch (error: any) { return sendError(res, 'विभाग हटाउन सकिएन', 400, error); } }
+
+  async getRoles(req: Request, res: Response) {
+    try { return sendSuccess(res, await settingsService.getRoles(), 'भूमिका सूची प्राप्त भयो'); }
+    catch (error: any) { return sendError(res, 'भूमिका सूची प्राप्त गर्न सकिएन', 500, error); }
+  }
+
+  async createRole(req: Request, res: Response) {
+    try { return sendSuccess(res, await settingsService.createRole(req.body), 'नयाँ भूमिका थपियो', 201); }
+    catch (error: any) { return sendError(res, 'भूमिका थप्न सकिएन', 400, error); }
+  }
+  async updateRole(req: Request, res: Response) { try { return sendSuccess(res, await settingsService.updateRole(req.params.id, req.body), 'भूमिका अद्यावधिक भयो'); } catch (error: any) { return sendError(res, 'भूमिका अद्यावधिक गर्न सकिएन', 400, error); } }
+  async deleteRole(req: Request, res: Response) { try { await settingsService.deleteRole(req.params.id); return sendSuccess(res, null, 'भूमिका निष्क्रिय बनाइयो'); } catch (error: any) { return sendError(res, 'भूमिका हटाउन सकिएन', 400, error); } }
 
   async getOrderTypes(req: Request, res: Response) {
     try {
@@ -298,4 +315,3 @@ export class SettingsController {
 }
 
 export const settingsController = new SettingsController();
-

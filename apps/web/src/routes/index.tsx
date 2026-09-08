@@ -7,11 +7,14 @@ import { NewOrderPage } from '../modules/print-ops/NewOrderPage';
 import { DueOrdersPage } from '../modules/print-ops/DueOrdersPage';
 import { CompletedOrdersPage } from '../modules/print-ops/CompletedOrdersPage';
 import { ProductionMapPage } from '../modules/production/ProductionMapPage';
-import { InventoryPage } from '../modules/print-ops/InventoryPage';
+import { InventoryHubPage } from '../modules/print-ops/InventoryHubPage';
 import { AccountingPage } from '../modules/accounting/AccountingPage';
 import { SetupPage } from '../modules/setup/SetupPage';
+import { OrganizationPage } from '../modules/setup/OrganizationPage';
 import { CustomersPage } from '../modules/customers/CustomersPage';
 import { LoginPage } from '../modules/auth/LoginPage';
+import { OrderStatusPage } from '../modules/print-ops/OrderStatusPage';
+import { PublicOrderStatusPage } from '../modules/print-ops/PublicOrderStatusPage';
 import { useAuth } from '../context/AuthContext';
 import { Loader2, ShieldAlert } from 'lucide-react';
 import { Card } from '../components/Card';
@@ -63,6 +66,18 @@ export const router = createBrowserRouter([
   {
     path: '/login',
     element: <LoginPage />,
+  },
+  {
+    path: '/public/order-status/:orderNumber',
+    element: <PublicOrderStatusPage />,
+  },
+  {
+    path: '/order-status/:orderNumber',
+    element: <ProtectedRoute permission="orders.view"><OrderStatusPage /></ProtectedRoute>,
+  },
+  {
+    path: '/order-status',
+    element: <ProtectedRoute permission="orders.view"><OrderStatusPage /></ProtectedRoute>,
   },
   {
     path: '/',
@@ -136,7 +151,7 @@ export const router = createBrowserRouter([
         path: 'inventory',
         element: (
           <ProtectedRoute permission="inventory.manage">
-            <InventoryPage />
+            <InventoryHubPage />
           </ProtectedRoute>
         ),
       },
@@ -148,6 +163,10 @@ export const router = createBrowserRouter([
           </ProtectedRoute>
         ),
       },
+      { path: 'employees', element: <ProtectedRoute permission="setup.manage"><SetupPage section="staff" /></ProtectedRoute> },
+      { path: 'organization', element: <ProtectedRoute permission="setup.manage"><OrganizationPage /></ProtectedRoute> },
+      { path: 'permissions', element: <ProtectedRoute permission="setup.manage"><SetupPage section="permissions" /></ProtectedRoute> },
+      { path: 'items', element: <Navigate to="/inventory?tab=items" replace /> },
       {
         path: 'setup',
         element: (
@@ -158,7 +177,7 @@ export const router = createBrowserRouter([
       },
       {
         path: 'payroll',
-        element: <Navigate to="/setup" replace />,
+        element: <Navigate to="/employees" replace />,
       },
       {
         path: '*',

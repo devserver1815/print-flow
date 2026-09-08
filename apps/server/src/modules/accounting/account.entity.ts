@@ -1,5 +1,6 @@
-import { Entity, Column } from 'typeorm';
+import { Entity, Column, ManyToOne, JoinColumn } from 'typeorm';
 import { BaseEntity } from '../common/base.entity';
+import { RoleEntity } from '../settings/role.entity';
 
 export type AccountType = 'सम्पत्ति' | 'दायित्व' | 'आम्दानी' | 'खर्च';
 
@@ -16,4 +17,12 @@ export class AccountEntity extends BaseEntity {
 
   @Column({ type: 'decimal', precision: 14, scale: 2, default: 0 })
   balance: number;
+
+  @Column({ type: 'uuid', name: 'role_id', nullable: true })
+  roleId?: string;
+
+  @ManyToOne(() => RoleEntity, { nullable: true, onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'role_id' })
+  role?: RoleEntity;
 }
+

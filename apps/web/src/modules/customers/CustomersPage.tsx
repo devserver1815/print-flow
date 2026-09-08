@@ -1,29 +1,23 @@
 import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import {
-  Building2,
-  Users,
-  Plus,
-  Search,
-  Phone,
-  Mail,
-  MapPin,
-  FileText,
-  Loader2,
-} from 'lucide-react';
+import { ClientsTable } from './ClientsTable';
 import { api, Customer } from '../../services/api';
 import { PageHeader } from '../../components/PageHeader';
-import { Card } from '../../components/Card';
 import { Button } from '../../components/Button';
 import { Input } from '../../components/Input';
 import { Modal } from '../../components/Modal';
+import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { t } from '../../locales/i18n';
 
 export const CustomersPage: React.FC = () => {
+  const [clientType, setClientType] = useState('all');
   const [search, setSearch] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editingCustomer, setEditingCustomer] = useState<Customer | null>(null);
+  const [customerToDelete, setCustomerToDelete] = useState<Customer | null>(null);
   const [form, setForm] = useState({
     companyName: '',
+        accountCode: '',
     contactPerson: '',
     pan: '',
     mobile: '',
@@ -33,7 +27,7 @@ export const CustomersPage: React.FC = () => {
 
   const queryClient = useQueryClient();
 
-  const { data: customers = [], isLoading } = useQuery({
+  const { data: customers = [], isLoading, isError, refetch } = useQuery({
     queryKey: ['customers', search],
     queryFn: () => api.getCustomers(search),
   });
@@ -45,6 +39,7 @@ export const CustomersPage: React.FC = () => {
       setIsModalOpen(false);
       setForm({
         companyName: '',
+        accountCode: '',
         contactPerson: '',
         pan: '',
         mobile: '',
@@ -53,18 +48,24 @@ export const CustomersPage: React.FC = () => {
       });
     },
   });
+  const updateMutation = useMutation({ mutationFn: ({ id, data }: { id: string; data: Partial<Customer> }) => api.updateCustomer(id, data), onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['customers'] }); closeModal(); } });
+  const deleteMutation = useMutation({ mutationFn: api.deleteCustomer, onSuccess: () => queryClient.invalidateQueries({ queryKey: ['customers'] }) });
+  const closeModal = () => { setIsModalOpen(false); setEditingCustomer(null); setForm({ companyName: '', accountCode: '', contactPerson: '', pan: '', mobile: '', email: '', address: '' }); };
+  const openEdit = (customer: Customer) => { setEditingCustomer(customer); setForm({ companyName: customer.companyName || '', accountCode: customer.accountCode || '', contactPerson: customer.contactPerson, pan: customer.pan || '', mobile: customer.mobile || '', email: customer.email || '', address: customer.address || '' }); setIsModalOpen(true); };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.contactPerson.trim()) return;
-    createMutation.mutate({
+    const data = {
+      accountCode: form.accountCode.trim() || undefined,
       companyName: form.companyName.trim() || undefined,
       contactPerson: form.contactPerson.trim(),
       pan: form.pan.trim() || undefined,
       mobile: form.mobile.trim() || undefined,
       email: form.email.trim() || undefined,
       address: form.address.trim() || undefined,
-    });
+    };
+    if (editingCustomer) updateMutation.mutate({ id: editingCustomer.id, data }); else createMutation.mutate(data);
   };
 
   return (
@@ -72,111 +73,19 @@ export const CustomersPage: React.FC = () => {
       <PageHeader
         title={t.setup.clients.title}
         subtitle="प्रेसका नियमित ग्राहक, प्रकाशन गृह, संघ-संस्था तथा फर्महरूको सूची"
-        action={
-          <Button variant="primary" onClick={() => setIsModalOpen(true)}>
-            <Plus className="w-4 h-4 mr-1.5" />
-            {t.setup.clients.newClient}
-          </Button>
-        }
       />
 
-      {/* Search Bar */}
-      <div className="flex flex-col sm:flex-row items-center justify-between gap-4 bg-slate-50 p-4 rounded-2xl border border-slate-200">
-        <div className="relative flex-1 w-full max-w-lg">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder={t.setup.clients.searchPlaceholder}
-            className="w-full pl-10 pr-4 py-2.5 text-xs rounded-xl bg-slate-50/70 border border-slate-200/90 text-slate-900 font-semibold placeholder:text-slate-400 placeholder:font-normal hover:bg-slate-50 hover:border-slate-300 focus:outline-none focus:bg-white focus:ring-2 focus:ring-teal-600/15 focus:border-teal-600 shadow-xs transition-all"
-          />
-        </div>
-        <div className="text-xs text-slate-500">
-          कुल ग्राहक: <span className="font-bold text-teal-700 font-mono text-sm">{customers.length}</span> जना
-        </div>
-      </div>
-
-      {/* Customer Grid */}
-      {isLoading ? (
-        <div className="flex justify-center py-20">
-          <Loader2 className="w-8 h-8 animate-spin text-teal-600" />
-        </div>
-      ) : customers.length === 0 ? (
-        <Card className="text-center py-20 text-slate-500">
-          <Building2 className="w-12 h-12 mx-auto mb-3 text-slate-400 opacity-60" />
-          <p className="text-base font-semibold">कुनै ग्राहक फेला परेन।</p>
-          <p className="text-xs text-slate-400 mt-1">नयाँ ग्राहक थप्न दायाँ माथिको बटन प्रयोग गर्नुहोस्।</p>
-          <Button variant="outline" onClick={() => setIsModalOpen(true)} className="mt-4">
-            <Plus className="w-4 h-4 mr-1.5" />
-            नयाँ ग्राहक दर्ता गर्नुहोस्
-          </Button>
-        </Card>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {customers.map((c) => (
-            <Card
-              key={c.id}
-              className="p-5 border border-slate-200 hover:border-teal-500/50 hover:shadow-md transition-all flex flex-col justify-between"
-            >
-              <div>
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-teal-500/10 text-teal-600 flex items-center justify-center shrink-0">
-                      {c.companyName ? <Building2 className="w-5 h-5" /> : <Users className="w-5 h-5" />}
-                    </div>
-                    <div>
-                      <h4 className="font-bold text-slate-900 text-base leading-snug">
-                        {c.companyName || c.contactPerson}
-                      </h4>
-                      {c.companyName && (
-                        <p className="text-xs text-slate-500 mt-0.5">सम्पर्क: {c.contactPerson}</p>
-                      )}
-                    </div>
-                  </div>
-                </div>
-
-                {c.pan && (
-                  <div className="mt-3">
-                    <span className="inline-block px-2.5 py-1 text-[11px] font-mono font-semibold rounded-md bg-slate-100 text-slate-700 border border-slate-200">
-                      प्यान: {c.pan}
-                    </span>
-                  </div>
-                )}
-              </div>
-
-              <div className="mt-5 pt-3 border-t border-slate-100 space-y-1.5 text-xs text-slate-600">
-                {c.mobile && (
-                  <div className="flex items-center gap-2">
-                    <Phone className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                    <span className="font-mono">{c.mobile}</span>
-                  </div>
-                )}
-                {c.email && (
-                  <div className="flex items-center gap-2 truncate">
-                    <Mail className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                    <span className="truncate">{c.email}</span>
-                  </div>
-                )}
-                {c.address && (
-                  <div className="flex items-center gap-2 truncate">
-                    <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                    <span className="truncate">{c.address}</span>
-                  </div>
-                )}
-              </div>
-            </Card>
-          ))}
-        </div>
-      )}
+      <ClientsTable customers={customers} loading={isLoading} error={isError} retry={() => refetch()} search={search} setSearch={setSearch} clientType={clientType} setClientType={setClientType} onAdd={() => { setEditingCustomer(null); setIsModalOpen(true); }} onEdit={openEdit} onDelete={setCustomerToDelete} />
 
       {/* Add Client Modal */}
       <Modal
         isOpen={isModalOpen}
-        onClose={() => setIsModalOpen(false)}
-        title={t.setup.clients.newClient}
+        onClose={closeModal}
+        title={editingCustomer ? 'ग्राहक सम्पादन' : t.setup.clients.newClient}
       >
         <form onSubmit={handleSubmit} className="space-y-3.5">
+          <Input label={t.rearrangement.accountCode} maxLength={100} value={form.accountCode} onChange={e => setForm({ ...form, accountCode: e.target.value })} />
+          {createMutation.isError && <p role="alert" className="border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{createMutation.error.message}</p>}
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">
               {t.setup.clients.companyName}
@@ -264,6 +173,7 @@ export const CustomersPage: React.FC = () => {
           </div>
         </form>
       </Modal>
+      <ConfirmDialog isOpen={!!customerToDelete} title="ग्राहक हटाउनुहोस्" description={`के तपाईं ${customerToDelete?.companyName || customerToDelete?.contactPerson || 'यो ग्राहक'} हटाउन निश्चित हुनुहुन्छ?`} confirmLabel="ग्राहक हटाउनुहोस्" isPending={deleteMutation.isPending} onClose={() => setCustomerToDelete(null)} onConfirm={() => { if (customerToDelete) deleteMutation.mutate(customerToDelete.id); setCustomerToDelete(null); }} />
     </div>
   );
 };

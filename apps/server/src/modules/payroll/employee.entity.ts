@@ -1,13 +1,17 @@
 import { Entity, Column, ManyToOne, JoinColumn } from 'typeorm';
 import { BaseEntity } from '../common/base.entity';
 import { DepartmentEntity } from '../settings/department.entity';
+import { RoleEntity } from '../settings/role.entity';
 
-export type UserRole = 'admin' | 'design' | 'print' | 'post_print' | 'delivery' | 'accounting' | 'user';
+export type UserRole = string;
 
 @Entity('employees')
 export class EmployeeEntity extends BaseEntity {
   @Column({ type: 'varchar', length: 50, unique: true, name: 'employee_code' })
   employeeCode: string;
+
+  @Column({ type: 'varchar', length: 100, nullable: true, name: 'account_code' })
+  accountCode?: string | null;
 
   @Column({ type: 'varchar', length: 255, name: 'name_nepali' })
   nameNepali: string;
@@ -34,14 +38,15 @@ export class EmployeeEntity extends BaseEntity {
   @Column({ type: 'varchar', length: 64, default: 'design' })
   role: UserRole;
 
+  @Column({ type: 'uuid', name: 'role_id', nullable: true })
+  roleId?: string;
+
+  @ManyToOne(() => RoleEntity, { nullable: true, onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'role_id' })
+  roleRecord?: RoleEntity;
+
   @Column({ type: 'varchar', name: 'password_hash', select: false, nullable: true })
   passwordHash?: string;
-
-  @Column({ type: 'decimal', precision: 12, scale: 2, name: 'monthly_base_salary', default: 0 })
-  monthlyBaseSalary: number;
-
-  @Column({ type: 'decimal', precision: 10, scale: 2, name: 'hourly_rate', default: 0 })
-  hourlyRate: number;
 
   @Column({ type: 'date', name: 'joining_date', nullable: true })
   joiningDate?: string;

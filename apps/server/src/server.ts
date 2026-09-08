@@ -6,8 +6,9 @@ import { initDatabase, isDatabaseConnected } from './database/data-source';
 import { loggingMiddleware } from './middlewares/logging.middleware';
 import { errorMiddleware } from './middlewares/error.middleware';
 import { staticFileMiddleware, spaFallbackMiddleware } from './middlewares/static.middleware';
-import { authContextMiddleware } from './middlewares/auth.middleware';
+import { authContextMiddleware, requireAuthentication } from './middlewares/auth.middleware';
 import { printOpsRouter } from './modules/print-ops/print-ops.router';
+import { publicPrintOpsRouter } from './modules/print-ops/public-print-ops.router';
 import { authRouter } from './modules/auth/auth.router';
 import { settingsRouter } from './modules/settings/settings.router';
 import { accountingRouter } from './modules/accounting/accounting.router';
@@ -22,11 +23,15 @@ export async function bootstrap() {
   app.use(express.urlencoded({ extended: true }));
   app.use(loggingMiddleware);
 
-  // Authentication & RBAC context middleware (Refinement 4: dev header override)
-  app.use(authContextMiddleware);
-
   // Initialize Database (runs migrations & master seeding)
   await initDatabase();
+
+  // Deliberately limited guest endpoint. It is mounted before authentication;
+  // every operational API below requires a valid bearer token.
+  app.use('/api/v1/public', publicPrintOpsRouter);
+
+  // Authentication context for internal routes.
+  app.use(authContextMiddleware);
 
   // -------------------------------------------------------------
   // REST API Endpoints (/api/v1/*)
@@ -51,10 +56,10 @@ export async function bootstrap() {
 
   // Domain modules mount points
   apiRouter.use('/auth', authRouter);
-  apiRouter.use('/settings', settingsRouter);
-  apiRouter.use('/setup', settingsRouter);
-  apiRouter.use('/print-ops', printOpsRouter);
-  apiRouter.use('/accounting', accountingRouter);
+  apiRouter.use('/settings', requireAuthentication, settingsRouter);
+  apiRouter.use('/setup', requireAuthentication, settingsRouter);
+  apiRouter.use('/print-ops', requireAuthentication, printOpsRouter);
+  apiRouter.use('/accounting', requireAuthentication, accountingRouter);
 
   // Mount API Router to /api/v1
   app.use('/api/v1', apiRouter);

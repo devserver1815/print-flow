@@ -11,75 +11,151 @@ import {
   FileSpreadsheet,
   Building2,
   Settings,
-  PrinterIcon,
+  Printer,
+  Users,
+  ShieldCheck,
+  Network,
 } from 'lucide-react';
 import { t } from '../locales/i18n';
 import { useAuth } from '../context/AuthContext';
 
+interface NavItem {
+  to: string;
+  label: string;
+  icon: React.ElementType;
+  permission: string;
+  badge?: string;
+}
+
+interface NavSection {
+  title: string;
+  items: NavItem[];
+}
+
 export const Sidebar: React.FC = () => {
   const { hasPermission } = useAuth();
 
-  const allNavItems = [
-    { to: '/', label: t.nav.dashboard, icon: LayoutDashboard, permission: 'dashboard.view' },
-    { to: '/production-map', label: t.nav.productionMap, icon: Kanban, permission: 'production.map' },
-    { to: '/orders/new', label: t.nav.newOrder, icon: ClipboardPlus, permission: 'orders.create' },
-    { to: '/orders', label: t.nav.allOrders || t.nav.orders, icon: ListChecks, permission: 'orders.view' },
-    { to: '/due', label: t.nav.dueOrders, icon: CalendarClock, permission: 'orders.due' },
-    { to: '/completed-orders', label: t.nav.completedOrders, icon: Archive, permission: 'orders.completed' },
-    { to: '/clients', label: t.nav.clients, icon: Building2, permission: 'customers.manage' },
-    { to: '/inventory', label: t.nav.inventory, icon: Package, permission: 'inventory.manage' },
-    { to: '/accounting', label: t.nav.accounting, icon: FileSpreadsheet, permission: 'accounting.manage' },
-    { to: '/setup', label: t.nav.setup, icon: Settings, permission: 'setup.manage' },
+  const navSections: NavSection[] = [
+    {
+      title: 'मुख्य ड्यासबोर्ड',
+      items: [
+        { to: '/', label: t.nav.dashboard, icon: LayoutDashboard, permission: 'dashboard.view' },
+        { to: '/production-map', label: t.nav.productionMap, icon: Kanban, permission: 'production.map' },
+      ],
+    },
+    {
+      title: 'अर्डर तथा उत्पादन',
+      items: [
+        { to: '/orders/new', label: t.nav.newOrder, icon: ClipboardPlus, permission: 'orders.create', badge: 'नयाँ' },
+        { to: '/orders', label: t.nav.allOrders || t.nav.orders, icon: ListChecks, permission: 'orders.view' },
+        { to: '/due', label: t.nav.dueOrders, icon: CalendarClock, permission: 'orders.due' },
+        { to: '/completed-orders', label: t.nav.completedOrders, icon: Archive, permission: 'orders.completed' },
+      ],
+    },
+    {
+      title: 'सञ्चालन तथा व्यवस्थापन',
+      items: [
+        { to: '/clients', label: t.nav.clients, icon: Building2, permission: 'customers.manage' },
+        { to: '/inventory', label: t.rearrangement.inventory, icon: Package, permission: 'inventory.manage' },
+        { to: '/accounting', label: t.nav.accounting, icon: FileSpreadsheet, permission: 'accounting.manage' },
+        { to: '/employees', label: t.setup.tabs.staff, icon: Users, permission: 'setup.manage' },
+        { to: '/organization', label: 'विभाग तथा भूमिका', icon: Network, permission: 'setup.manage' },
+        { to: '/permissions', label: t.rearrangement.permissions, icon: ShieldCheck, permission: 'setup.manage' },
+        { to: '/setup', label: t.nav.setup, icon: Settings, permission: 'setup.manage' },
+      ],
+    },
   ];
 
-  // Tailored interface: only show items the user is permitted to access
-  const visibleNavItems = allNavItems.filter((item) => hasPermission(item.permission));
-
   return (
-    <aside className="w-64 bg-slate-900 text-slate-100 flex flex-col shrink-0 h-screen sticky top-0 border-r border-slate-800 z-30 shadow-lg">
+    <aside className="w-64 bg-[#fbfbf9] text-stone-900 flex flex-col shrink-0 h-screen sticky top-0 border-r border-stone-200 z-30 select-none font-sans">
       {/* Brand Header */}
-      <div className="h-16 flex items-center gap-3 px-6 border-b border-slate-800/80 bg-slate-950/40 shrink-0">
-        <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-teal-500 to-emerald-400 flex items-center justify-center text-white shadow-lg shadow-teal-500/20">
-          <PrinterIcon size={22} className="animate-pulse" />
+      <div className="h-16 flex items-center gap-3 px-4 border-b border-stone-200 bg-white shrink-0">
+        <div className="w-9 h-9 rounded-none bg-stone-900 text-white flex items-center justify-center shadow-xs">
+          <Printer size={18} />
         </div>
-        <div>
-          <h2 className="text-lg font-extrabold tracking-tight text-white leading-tight">
-            {t.app.name}
-          </h2>
-          <span className="text-[10px] uppercase font-semibold text-teal-400 tracking-wider">
-            प्रेस व्यवस्थापन
-          </span>
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-1.5">
+            <h2 className="text-sm font-black tracking-tight text-stone-950 leading-none truncate">
+              {t.app.name}
+            </h2>
+            <span className="text-[9px] font-bold bg-stone-100 text-stone-600 px-1 py-0.2 rounded border border-stone-300">
+              प्रेस
+            </span>
+          </div>
+          <p className="text-[10px] font-semibold text-stone-500 tracking-wider truncate mt-0.5">
+            छापाखाना व्यवस्थापन प्रणाली
+          </p>
         </div>
       </div>
 
-      {/* Navigation Links - Scrollable internally if needed */}
-      <nav className="flex-1 px-3 py-6 space-y-1.5 overflow-y-auto">
-        {visibleNavItems.map((item) => {
-          const Icon = item.icon;
+      {/* Navigation Sections */}
+      <nav className="flex-1 px-2.5 py-3 space-y-4 overflow-y-auto">
+        {navSections.map((section, sIdx) => {
+          const visibleItems = section.items.filter((item) => hasPermission(item.permission));
+          if (visibleItems.length === 0) return null;
+
           return (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              end={item.to === '/'}
-              className={({ isActive }: { isActive: boolean }) =>
-                `flex items-center gap-3.5 px-4 py-3 rounded-xl text-sm font-medium transition-all ${
-                  isActive
-                    ? 'bg-teal-600 text-white shadow-md shadow-teal-900/30 font-semibold'
-                    : 'text-slate-300 hover:text-white hover:bg-slate-800/60'
-                }`
-              }
-            >
-              <Icon size={19} className="shrink-0" />
-              <span>{item.label}</span>
-            </NavLink>
+            <div key={sIdx} className="space-y-1">
+              <div className="px-2.5 pt-1 pb-1 text-[9.5px] font-bold uppercase tracking-wider text-stone-500">
+                {section.title}
+              </div>
+              <div className="space-y-0.5">
+                {visibleItems.map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <NavLink
+                      key={item.to}
+                      to={item.to}
+                      end={item.to === '/'}
+                      className={({ isActive }: { isActive: boolean }) =>
+                        `flex items-center justify-between px-2.5 py-2 rounded-none text-xs transition-all group ${
+                          isActive
+                            ? 'bg-stone-900 text-white font-semibold shadow-xs'
+                            : 'text-stone-600 hover:text-stone-950 hover:bg-stone-200/60 font-medium'
+                        }`
+                      }
+                    >
+                      {({ isActive }: { isActive: boolean }) => (
+                        <>
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <Icon
+                              size={16}
+                              className={`shrink-0 transition-colors ${
+                                isActive ? 'text-white' : 'text-stone-400 group-hover:text-stone-700'
+                              }`}
+                            />
+                            <span className="truncate">{item.label}</span>
+                          </div>
+
+                          {item.badge && !isActive && (
+                            <span className="text-[9px] px-1.5 py-0.2 rounded font-bold bg-teal-50 text-teal-700 border border-teal-200">
+                              {item.badge}
+                            </span>
+                          )}
+                        </>
+                      )}
+                    </NavLink>
+                  );
+                })}
+              </div>
+            </div>
           );
         })}
       </nav>
 
-      {/* Footer Info */}
-      <div className="p-4 mx-3 mb-4 rounded-xl bg-slate-800/50 border border-slate-800 text-xs text-slate-400 shrink-0">
-        <p className="font-semibold text-slate-200">{t.app.fullName}</p>
-        <p className="mt-1 text-[11px] text-teal-400 font-mono">{t.app.version}</p>
+      {/* Footer / System Status */}
+      <div className="p-3 border-t border-stone-200 bg-white shrink-0">
+        <div className="flex items-center justify-between text-xs">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-emerald-200 animate-pulse shrink-0" />
+            <span className="font-bold text-[11px] text-stone-800 truncate">
+              {t.app.fullName}
+            </span>
+          </div>
+          <span className="font-mono text-[9px] font-bold text-stone-500 bg-stone-100 px-1.5 py-0.5 rounded border border-stone-200 shrink-0">
+            {t.app.version}
+          </span>
+        </div>
       </div>
     </aside>
   );

@@ -6,12 +6,13 @@ import { Card } from '../../components/Card';
 import { Button } from '../../components/Button';
 import { Badge } from '../../components/Badge';
 import { Table, Column } from '../../components/Table';
+import { TableToolbar } from '../../components/TableToolbar';
 import { Modal } from '../../components/Modal';
 import { Input } from '../../components/Input';
 import { t, toNepaliDigits, formatNepaliCurrency } from '../../locales/i18n';
 import { api, PaperStock } from '../../services/api';
 
-export const InventoryPage: React.FC = () => {
+export const InventoryPage: React.FC<{ embedded?: boolean }> = ({ embedded = false }) => {
   const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -128,75 +129,49 @@ export const InventoryPage: React.FC = () => {
 
   return (
     <div>
-      <PageHeader
+      {!embedded && <PageHeader
         title={t.inventory.title}
         subtitle="छापाखानामा प्रयोग हुने कागज, मसी तथा कच्चा सामग्रीहरूको मौज्दात नियन्त्रण"
-        action={
-          <Button
-            variant="primary"
-            icon={<PlusCircle size={18} />}
-            onClick={() => setIsModalOpen(true)}
-          >
-            {t.inventory.addNewStock}
-          </Button>
-        }
-      />
+      />}
 
       {/* Summary KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-5 mb-6">
-        <Card className="border-l-4 border-l-teal-600">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-xs font-bold text-slate-500 uppercase">कुल कागज प्रकार</p>
-              <h4 className="text-3xl font-extrabold text-slate-900 mt-1 font-mono">
-                {toNepaliDigits(stocks.length)}
-              </h4>
-            </div>
-            <Package size={28} className="text-teal-600" />
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
+        <Card className="p-4 border border-stone-200 shadow-xs flex items-center justify-between">
+          <div>
+            <p className="text-xs font-semibold text-stone-500 uppercase tracking-wide">कुल कागज प्रकार</p>
+            <h4 className="text-2xl font-black text-stone-950 mt-1 font-mono">
+              {toNepaliDigits(stocks.length)}
+            </h4>
+          </div>
+          <div className="w-10 h-10 rounded-none bg-stone-100 text-stone-700 border border-stone-200 flex items-center justify-center">
+            <Package size={20} />
           </div>
         </Card>
 
-        <Card className="border-l-4 border-l-emerald-600">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-xs font-bold text-slate-500 uppercase">पर्याप्त मौज्दात</p>
-              <h4 className="text-3xl font-extrabold text-slate-900 mt-1 font-mono">
-                {toNepaliDigits(inStockCount)}
-              </h4>
-            </div>
-            <CheckCircle size={28} className="text-emerald-600" />
+        <Card className="p-4 border border-stone-200 shadow-xs flex items-center justify-between">
+          <div>
+            <p className="text-xs font-semibold text-stone-500 uppercase tracking-wide">पर्याप्त मौज्दात</p>
+            <h4 className="text-2xl font-black text-emerald-700 mt-1 font-mono">
+              {toNepaliDigits(inStockCount)}
+            </h4>
+          </div>
+          <div className="w-10 h-10 rounded-none bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center justify-center">
+            <CheckCircle size={20} />
           </div>
         </Card>
 
-        <Card className="border-l-4 border-l-rose-600">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-xs font-bold text-slate-500 uppercase">तत्काल मगाउनुपर्ने</p>
-              <h4 className="text-3xl font-extrabold text-rose-600 mt-1 font-mono">
-                {toNepaliDigits(lowStockCount)}
-              </h4>
-            </div>
-            <AlertTriangle size={28} className="text-rose-600" />
+        <Card className="p-4 border border-stone-200 shadow-xs flex items-center justify-between">
+          <div>
+            <p className="text-xs font-semibold text-stone-500 uppercase tracking-wide">तत्काल मगाउनुपर्ने</p>
+            <h4 className="text-2xl font-black text-rose-700 mt-1 font-mono">
+              {toNepaliDigits(lowStockCount)}
+            </h4>
+          </div>
+          <div className="w-10 h-10 rounded-none bg-rose-50 text-rose-700 border border-rose-200 flex items-center justify-center">
+            <AlertTriangle size={20} />
           </div>
         </Card>
       </div>
-
-      {/* Search Input Bar */}
-      <Card className="mb-6">
-        <div className="relative">
-          <Search
-            size={18}
-            className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
-          />
-          <input
-            type="text"
-            placeholder="कागजको नाम वा ब्रान्ड खोजी गर्नुहोस्..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="w-full pl-10 pr-4 py-2.5 text-xs sm:text-sm bg-slate-50/70 border border-slate-200/90 rounded-xl text-slate-900 font-semibold placeholder:text-slate-400 placeholder:font-normal hover:bg-slate-50 hover:border-slate-300 focus:outline-none focus:bg-white focus:ring-2 focus:ring-teal-600/15 focus:border-teal-600 shadow-xs transition-all"
-          />
-        </div>
-      </Card>
 
       {/* Stock Table */}
       <Table
@@ -204,6 +179,7 @@ export const InventoryPage: React.FC = () => {
         data={filteredStocks}
         keyExtractor={(r) => r.id}
         loading={isLoading}
+        toolbar={<TableToolbar search={search} setSearch={setSearch} placeholder="कागजको नाम वा ब्रान्ड खोज्नुहोस्..." action={<Button size="sm" variant="primary" icon={<PlusCircle size={15} />} onClick={() => setIsModalOpen(true)}>{t.inventory.addNewStock}</Button>} />}
       />
 
       {/* Add Stock Modal */}

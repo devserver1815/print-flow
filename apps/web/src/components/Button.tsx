@@ -17,12 +17,12 @@ export const Button: React.FC<ButtonProps> = ({
   disabled,
   ...props
 }) => {
-  const baseStyles = 'inline-flex items-center justify-center gap-2 font-medium rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed';
+  const baseStyles = 'inline-flex items-center justify-center gap-2 font-medium rounded-none transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap select-none';
 
   const variants = {
-    primary: 'bg-teal-700 hover:bg-teal-800 text-white focus:ring-teal-600',
-    secondary: 'bg-slate-700 hover:bg-slate-800 text-white focus:ring-slate-600',
-    outline: 'border border-slate-300 hover:bg-slate-100 text-slate-800 focus:ring-slate-400',
+    primary: 'bg-stone-900 hover:bg-stone-800 text-white shadow-xs focus:ring-stone-900/20 active:bg-stone-950',
+    secondary: 'bg-stone-100 hover:bg-stone-200 text-stone-800 border border-stone-300 focus:ring-stone-400',
+    outline: 'border border-stone-300 hover:bg-stone-100 text-stone-800 focus:ring-stone-400',
     danger: 'bg-rose-600 hover:bg-rose-700 text-white focus:ring-rose-500',
     success: 'bg-emerald-600 hover:bg-emerald-700 text-white focus:ring-emerald-500',
   };
@@ -39,8 +39,8 @@ export const Button: React.FC<ButtonProps> = ({
       disabled={disabled}
       {...props}
     >
-      {icon && <span className="inline-block shrink-0">{icon}</span>}
-      <span>{children}</span>
+      {icon && <span className="inline-flex items-center justify-center shrink-0">{icon}</span>}
+      <span className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap">{children}</span>
     </button>
   );
 };

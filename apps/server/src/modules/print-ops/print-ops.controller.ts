@@ -4,6 +4,16 @@ import { sendSuccess, sendError } from '../common/response.util';
 import { JobOrderStage } from './job-order.entity';
 
 export class PrintOpsController {
+  async getPublicOrderStatus(req: Request, res: Response) {
+    try {
+      const order = await printOpsService.getPublicOrderStatus(req.params.orderNumber);
+      if (!order) return sendError(res, 'अर्डर फेला परेन', 404);
+      return sendSuccess(res, order, 'सार्वजनिक अर्डर स्थिति प्राप्त भयो');
+    } catch (error: any) {
+      return sendError(res, 'अर्डर स्थिति प्राप्त गर्न सकिएन', 500, error);
+    }
+  }
+
   async getOrders(req: Request, res: Response) {
     try {
       const orders = await printOpsService.getAllOrders();
@@ -71,6 +81,16 @@ export class PrintOpsController {
       return sendSuccess(res, newStock, 'कागज मौज्दात सफलतापूर्वक थपियो', 201);
     } catch (error: any) {
       return sendError(res, 'मौज्दात थप्न सकिएन', 400, error);
+    }
+  }
+
+  async getDraftedLists(req: Request, res: Response) {
+    try {
+      const { type } = req.query;
+      const items = await printOpsService.getDraftedLists(type as any);
+      return sendSuccess(res, items, 'ड्राफ्ट सूची सफलतापूर्वक प्राप्त भयो');
+    } catch (error: any) {
+      return sendError(res, 'ड्राफ्ट सूची प्राप्त गर्न सकिएन', 500, error);
     }
   }
 }

@@ -18,3 +18,14 @@
 .font-devanagari {
   font-family: 'Mukta', 'Noto Sans Devanagari', sans-serif;
 }
+
+/* Two fixed rows; additional orders add columns rather than section height. */
+.production-section { container-type: inline-size; }
+.production-card-grid { display: grid; grid-template-rows: repeat(2, 252px); grid-auto-flow: column; grid-auto-columns: calc((100% - 12px) / 2); gap: 12px; }
+.production-scroll { scrollbar-gutter: stable; }
+@container (min-width: 850px) { .production-card-grid { grid-auto-columns: calc((100% - 24px) / 3); } }
+@container (min-width: 1150px) { .production-card-grid { grid-auto-columns: calc((100% - 36px) / 4); } }
+@container (max-width: 430px) { .production-card-grid { grid-auto-columns: 230px; } }
+
+/* Shared voucher control metrics; checkbox and multiline controls keep native sizing. */
+.order-sheet input:not([type="checkbox"]):not([type="radio"]), .order-sheet select { height: 32px; box-sizing: border-box; padding-top: 0; padding-bottom: 0; line-height: normal; }

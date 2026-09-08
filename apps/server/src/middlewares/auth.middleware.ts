@@ -33,14 +33,6 @@ export async function authContextMiddleware(
   res: Response,
   next: NextFunction
 ) {
-  let user: AuthUser = {
-    id: '4cc0f9f6-66f2-40f1-92ac-5ebe5f34789b',
-    role: 'admin',
-    name: 'प्रशासक (System Admin)',
-    employeeCode: 'EMP-१०१',
-    departmentCode: 'admin',
-  };
-
   // 1. Check for Bearer token in Authorization header
   const authHeader = req.headers.authorization;
   if (authHeader && authHeader.startsWith('Bearer ')) {
@@ -49,7 +41,7 @@ export async function authContextMiddleware(
     if (verified) {
       try {
         const fullUser = await authService.getMe(verified.id);
-        user = {
+        const user: AuthUser = {
           id: fullUser.id,
           role: fullUser.role,
           name: fullUser.nameNepali,
@@ -61,7 +53,7 @@ export async function authContextMiddleware(
         return next();
       } catch (e) {
         // Fallback to minimal verified token
-        user = {
+        const user: AuthUser = {
           id: verified.id,
           role: verified.role as UserRole,
           name: `प्रयोगकर्ता (${verified.role})`,
@@ -73,28 +65,16 @@ export async function authContextMiddleware(
     }
   }
 
-  // 2. Dev mode header overrides (fallback for testing without token)
-  if (env.nodeEnv === 'development') {
-    const headerRole = req.headers['x-user-role'] as UserRole | undefined;
-    const headerUserId = req.headers['x-user-id'] as string | undefined;
-    const headerDept = req.headers['x-user-department'] as string | undefined;
+  // Requests without a verified token remain anonymous. Protected routers use
+  // requireAuthentication below; public tracking is mounted before this middleware.
+  next();
+}
 
-    if (headerRole) {
-      user = {
-        id: headerUserId || user.id,
-        role: headerRole,
-        name: `प्रयोगकर्ता (${headerRole})`,
-        departmentCode: headerDept || headerRole,
-      };
-    }
+/** Require a verified bearer token for internal application APIs. */
+export function requireAuthentication(req: Request, res: Response, next: NextFunction) {
+  if (!req.user) {
+    return sendError(res, 'प्रमाणीकरण आवश्यक छ (Authentication required)', 401);
   }
-
-  // Populate permissions if not yet resolved
-  if (!user.permissions) {
-    user.permissions = await authService.getPermissionsForRole(user.role);
-  }
-
-  req.user = user;
   next();
 }
 

@@ -3,6 +3,7 @@ import { JobOrderEntity, JobOrderStage } from './job-order.entity';
 import { PaperStockEntity } from './paper-stock.entity';
 import { OrderActivityEntity } from './order-activity.entity';
 import { WorkflowTemplateEntity } from '../settings/workflow-template.entity';
+import { DraftedListEntity, DraftedItemType } from './drafted-list.entity';
 import { AuthUser } from '../../middlewares/auth.middleware';
 
 const isValidUuid = (val?: string): boolean =>
@@ -10,8 +11,35 @@ const isValidUuid = (val?: string): boolean =>
 
 let fallbackOrders: JobOrderEntity[] = [];
 let fallbackStocks: PaperStockEntity[] = [];
+let fallbackDraftedLists: DraftedListEntity[] = [];
 
 export class PrintOpsService {
+  async getPublicOrderStatus(orderNumber: string) {
+    let order: JobOrderEntity | null;
+    if (isDatabaseConnected) {
+      order = await AppDataSource.getRepository(JobOrderEntity).findOne({ where: { orderNumber } });
+    } else {
+      order = fallbackOrders.find((candidate) => candidate.orderNumber === orderNumber) || null;
+    }
+    if (!order) return null;
+
+    const activities = await this.getOrderActivities(order.id);
+    return {
+      orderNumber: order.orderNumber,
+      jobTitle: order.jobTitle,
+      paperType: order.paperType,
+      quantity: order.quantity,
+      stage: order.stage,
+      status: order.status,
+      deliveryDate: order.deliveryDate,
+      createdAt: order.createdAt,
+      timeline: activities.map((activity) => ({
+        stage: activity.toStatus || activity.fromStatus || order.stage,
+        occurredAt: activity.createdAt,
+      })),
+    };
+  }
+
   async getAllOrders(): Promise<JobOrderEntity[]> {
     if (isDatabaseConnected) {
       const repo = AppDataSource.getRepository(JobOrderEntity);
@@ -23,15 +51,29 @@ export class PrintOpsService {
     return fallbackOrders;
   }
 
-  async getOrderById(id: string): Promise<JobOrderEntity | null> {
+  async getOrderById(identifier: string): Promise<JobOrderEntity | null> {
     if (isDatabaseConnected) {
       const repo = AppDataSource.getRepository(JobOrderEntity);
+      const isUuid = isValidUuid(identifier);
+      if (isUuid) {
+        return repo.findOne({
+          where: { id: identifier },
+          relations: ['orderType', 'customer', 'assignedToEmployee', 'workflowTemplate'],
+        });
+      }
       return repo.findOne({
-        where: { id },
+        where: [
+          { orderNumber: identifier },
+          { trackingCode: identifier },
+        ],
         relations: ['orderType', 'customer', 'assignedToEmployee', 'workflowTemplate'],
       });
     }
-    return fallbackOrders.find((o) => o.id === id) || null;
+    return (
+      fallbackOrders.find(
+        (o) => o.id === identifier || o.orderNumber === identifier || o.trackingCode === identifier
+      ) || null
+    );
   }
 
   async createOrder(data: Partial<JobOrderEntity>, user?: AuthUser): Promise<JobOrderEntity> {
@@ -81,6 +123,46 @@ export class PrintOpsService {
         })
       );
 
+      // Record unrecorded customer in drafted_lists
+      if (!data.customerId && data.customerName && data.customerName !== 'अज्ञात ग्राहक') {
+        try {
+          await this.recordDraftedItem(
+            'customer',
+            data.customerName,
+            {
+              phone: data.phone,
+              ...(data.extraProductionDetails?.customerForm || {}),
+            },
+            orderNumber
+          );
+        } catch (err: any) {
+          console.error('Failed to record drafted customer:', err.message);
+        }
+      }
+
+      // Record unrecorded products in drafted_lists
+      if (Array.isArray(data.productionItems)) {
+        for (const item of data.productionItems) {
+          if (item && item.description && !item.itemId) {
+            try {
+              await this.recordDraftedItem(
+                'product',
+                item.description,
+                {
+                  quantity: item.quantity,
+                  unit: item.unit,
+                  source: item.source,
+                  remarks: item.remarks,
+                },
+                orderNumber
+              );
+            } catch (err: any) {
+              console.error('Failed to record drafted product:', err.message);
+            }
+          }
+        }
+      }
+
       return repo.findOne({
         where: { id: saved.id },
         relations: ['orderType', 'customer', 'assignedToEmployee'],
@@ -99,17 +181,100 @@ export class PrintOpsService {
       unitPrice: data.unitPrice || 0,
       totalPrice: data.totalPrice || (data.quantity || 1000) * (data.unitPrice || 0),
       stage: (data.stage as JobOrderStage) || 'नयाँ',
-      currentDepartmentCode: 'design',
       status: 'open',
-      priority: 'standard',
+      currentDepartmentCode: data.currentDepartmentCode || 'design',
+      priority: (data.priority as any) || 'standard',
       deliveryDate: data.deliveryDate || new Date().toISOString().split('T')[0],
+      productionItems: data.productionItems || [],
+      extraProductionDetails: data.extraProductionDetails || {},
       notes: data.notes || '',
       createdAt: new Date(),
       updatedAt: new Date(),
     } as JobOrderEntity;
 
     fallbackOrders.unshift(fallbackOrder);
+
+    // Record unrecorded customer in drafted_lists (fallback mode)
+    if (!data.customerId && data.customerName && data.customerName !== 'अज्ञात ग्राहक') {
+      await this.recordDraftedItem(
+        'customer',
+        data.customerName,
+        {
+          phone: data.phone,
+          ...(data.extraProductionDetails?.customerForm || {}),
+        },
+        orderNumber
+      );
+    }
+
+    // Record unrecorded products in drafted_lists (fallback mode)
+    if (Array.isArray(data.productionItems)) {
+      for (const item of data.productionItems) {
+        if (item && item.description && !item.itemId) {
+          await this.recordDraftedItem(
+            'product',
+            item.description,
+            {
+              quantity: item.quantity,
+              unit: item.unit,
+              source: item.source,
+              remarks: item.remarks,
+            },
+            orderNumber
+          );
+        }
+      }
+    }
+
     return fallbackOrder;
+  }
+
+  async recordDraftedItem(
+    type: DraftedItemType,
+    title: string,
+    detail?: Record<string, any>,
+    orderNumber?: string
+  ): Promise<DraftedListEntity> {
+    if (isDatabaseConnected) {
+      const repo = AppDataSource.getRepository(DraftedListEntity);
+      const item = repo.create({
+        type,
+        title,
+        orderNumber,
+        detail: detail || {},
+        isConverted: false,
+      });
+      return repo.save(item);
+    }
+
+    const fallbackItem = {
+      id: `draft-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      type,
+      title,
+      orderNumber,
+      detail: detail || {},
+      isConverted: false,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    } as DraftedListEntity;
+
+    fallbackDraftedLists.unshift(fallbackItem);
+    return fallbackItem;
+  }
+
+  async getDraftedLists(type?: DraftedItemType): Promise<DraftedListEntity[]> {
+    if (isDatabaseConnected) {
+      const repo = AppDataSource.getRepository(DraftedListEntity);
+      if (type) {
+        return repo.find({ where: { type }, order: { createdAt: 'DESC' } });
+      }
+      return repo.find({ order: { createdAt: 'DESC' } });
+    }
+
+    if (type) {
+      return fallbackDraftedLists.filter((item) => item.type === type);
+    }
+    return fallbackDraftedLists;
   }
 
   /**
@@ -190,15 +355,40 @@ export class PrintOpsService {
     return order;
   }
 
-  async getOrderActivities(orderId: string): Promise<OrderActivityEntity[]> {
+  async getOrderActivities(identifier: string): Promise<OrderActivityEntity[]> {
     if (isDatabaseConnected) {
       const repo = AppDataSource.getRepository(OrderActivityEntity);
+      const isUuid = isValidUuid(identifier);
+      let orderId = identifier;
+      if (!isUuid) {
+        const order = await this.getOrderById(identifier);
+        if (!order) return [];
+        orderId = order.id;
+      }
       return repo.find({
         where: { orderId },
         order: { createdAt: 'ASC' },
       });
     }
-    return [];
+
+    const order = fallbackOrders.find(
+      (o) => o.id === identifier || o.orderNumber === identifier || o.trackingCode === identifier
+    );
+    if (!order) return [];
+    return [
+      {
+        id: `act-init-${order.id}`,
+        orderId: order.id,
+        actorName: 'प्रणाली (System)',
+        department: order.currentDepartmentCode || 'design',
+        activityType: 'order_created',
+        message: `नयाँ अर्डर दर्ता भयो: ${order.orderNumber} (${order.jobTitle})`,
+        fromStatus: 'नयाँ',
+        toStatus: order.stage || 'नयाँ',
+        createdAt: order.createdAt || new Date(),
+        updatedAt: order.updatedAt || new Date(),
+      } as OrderActivityEntity,
+    ];
   }
 
   async getAllPaperStocks(): Promise<PaperStockEntity[]> {

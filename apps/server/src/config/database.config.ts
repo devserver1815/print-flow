@@ -16,6 +16,9 @@ import { InvoiceEntity } from '../modules/accounting/invoice.entity';
 import { JournalEntryEntity } from '../modules/accounting/journal-entry.entity';
 import { SetupParameterEntity } from '../modules/settings/setup-parameter.entity';
 import { ItemEntity } from '../modules/settings/item.entity';
+import { RoleEntity } from '../modules/settings/role.entity';
+import { ModulePermissionEntity } from '../modules/settings/module-permission.entity';
+import { DraftedListEntity } from '../modules/print-ops/drafted-list.entity';
 
 export const dataSourceOptions: DataSourceOptions = {
   type: 'postgres',
@@ -45,6 +48,9 @@ export const dataSourceOptions: DataSourceOptions = {
     JournalEntryEntity,
     SetupParameterEntity,
     ItemEntity,
+    RoleEntity,
+    ModulePermissionEntity,
+    DraftedListEntity,
     // TimecardEntity  — removed (table dropped by migration 1725720000000)
     // SalaryPayoutEntity — removed (table dropped by migration 1725720000000)
   ],

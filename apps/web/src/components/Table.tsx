@@ -12,6 +12,7 @@ export interface TableProps<T> {
   keyExtractor: (row: T) => string;
   emptyMessage?: string;
   loading?: boolean;
+  toolbar?: React.ReactNode;
 }
 
 export function Table<T>({
@@ -20,25 +21,27 @@ export function Table<T>({
   keyExtractor,
   emptyMessage = 'कुनै विवरण फेला परेन',
   loading = false,
+  toolbar,
 }: TableProps<T>) {
   return (
-    <div className="w-full overflow-x-auto rounded-xl border border-slate-200 bg-white">
+    <div className="w-full overflow-x-auto rounded-none border border-stone-200 bg-white shadow-xs">
       <table className="w-full text-left text-sm border-collapse">
-        <thead className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600 uppercase tracking-wider">
+        <thead className="bg-stone-50/80 border-b border-stone-200 text-xs font-semibold text-stone-600 uppercase tracking-wider">
+          {toolbar && <tr className="normal-case"><td colSpan={columns.length} className="border-b border-stone-200 bg-white p-0">{toolbar}</td></tr>}
           <tr>
             {columns.map((col, idx) => (
-              <th key={idx} className={`px-4 py-3.5 ${col.className || ''}`}>
+              <th key={idx} className={`px-3 py-2 ${col.className || ''}`}>
                 {col.header}
               </th>
             ))}
           </tr>
         </thead>
-        <tbody className="divide-y divide-slate-100">
+        <tbody className="divide-y divide-stone-100">
           {loading ? (
             <tr>
               <td
                 colSpan={columns.length}
-                className="px-4 py-8 text-center text-slate-500 font-medium"
+                className="px-4 py-8 text-center text-stone-500 font-medium"
               >
                 लोड हुँदैछ... (कृपया प्रतीक्षा गर्नुहोस्)
               </td>
@@ -47,7 +50,7 @@ export function Table<T>({
             <tr>
               <td
                 colSpan={columns.length}
-                className="px-4 py-8 text-center text-slate-400 italic"
+                className="px-4 py-8 text-center text-stone-400 italic"
               >
                 {emptyMessage}
               </td>
@@ -56,10 +59,10 @@ export function Table<T>({
             data.map((row) => (
               <tr
                 key={keyExtractor(row)}
-                className="hover:bg-slate-50/80 transition-colors"
+                className="hover:bg-stone-50/80 transition-colors"
               >
                 {columns.map((col, idx) => (
-                  <td key={idx} className={`px-4 py-3.5 text-slate-800 ${col.className || ''}`}>
+                  <td key={idx} className={`px-3 py-2 text-stone-800 ${col.className || ''}`}>
                     {typeof col.accessor === 'function'
                       ? col.accessor(row)
                       : col.accessor

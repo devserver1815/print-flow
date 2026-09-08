@@ -9,6 +9,9 @@ import { WorkflowTemplateEntity, WorkflowTemplateStepEntity } from '../modules/s
 import { OrderTypeEntity } from '../modules/settings/order-type.entity';
 import { AccountEntity } from '../modules/accounting/account.entity';
 import { PaperStockEntity } from '../modules/print-ops/paper-stock.entity';
+import { RoleEntity } from '../modules/settings/role.entity';
+import { ModulePermissionEntity } from '../modules/settings/module-permission.entity';
+import { APP_MODULES, DEFAULT_ROLES } from '../config/app_modules';
 
 export async function seedDatabase(): Promise<void> {
   console.log('🌱 [Seeder] Checking and seeding master enterprise data...');
@@ -230,8 +233,6 @@ export async function seedDatabase(): Promise<void> {
         departmentId: adminDept?.id,
         designationNepali: 'प्रबन्ध निर्देशक (Managing Director)',
         role: 'admin',
-        monthlyBaseSalary: 75000,
-        hourlyRate: 400,
         joiningDate: '2023-01-01',
         isActive: true,
       }),
@@ -243,8 +244,6 @@ export async function seedDatabase(): Promise<void> {
         departmentId: designDept?.id,
         designationNepali: 'वरिष्ठ ग्राफिक तथा लेआउट डिजाइनर',
         role: 'design',
-        monthlyBaseSalary: 40000,
-        hourlyRate: 220,
         joiningDate: '2024-02-15',
         isActive: true,
       }),
@@ -256,8 +255,6 @@ export async function seedDatabase(): Promise<void> {
         departmentId: printDept?.id,
         designationNepali: 'प्रमुख अफसेट मेसिन अपरेटर (Master Operator)',
         role: 'print',
-        monthlyBaseSalary: 45000,
-        hourlyRate: 250,
         joiningDate: '2023-06-10',
         isActive: true,
       }),
@@ -269,8 +266,6 @@ export async function seedDatabase(): Promise<void> {
         departmentId: postDept?.id,
         designationNepali: 'बाइन्डिङ तथा कटर इन्चार्ज',
         role: 'post_print',
-        monthlyBaseSalary: 32000,
-        hourlyRate: 180,
         joiningDate: '2024-04-01',
         isActive: true,
       }),
@@ -282,8 +277,6 @@ export async function seedDatabase(): Promise<void> {
         departmentId: delDept?.id,
         designationNepali: 'डेलिभरी तथा वितरण अधिकृत',
         role: 'delivery',
-        monthlyBaseSalary: 28000,
-        hourlyRate: 150,
         joiningDate: '2024-08-01',
         isActive: true,
       }),
@@ -295,8 +288,6 @@ export async function seedDatabase(): Promise<void> {
         departmentId: accDept?.id,
         designationNepali: 'वरिष्ठ लेखापाल (Senior Accountant)',
         role: 'accounting',
-        monthlyBaseSalary: 42000,
-        hourlyRate: 230,
         joiningDate: '2023-11-01',
         isActive: true,
       }),
@@ -343,21 +334,84 @@ export async function seedDatabase(): Promise<void> {
       }
     }
 
-    // Seed default role permissions into setup_parameters
+    // 9. Seed Roles, Module Permissions, Passwords
+    const roleRepo = AppDataSource.getRepository(RoleEntity);
+    const permRepo = AppDataSource.getRepository(ModulePermissionEntity);
+
+    // Seed roles
+    for (const defRole of DEFAULT_ROLES) {
+      const existingRole = await roleRepo.findOne({ where: { code: defRole.code } });
+      if (!existingRole) {
+        await roleRepo.save(
+          roleRepo.create({
+            code: defRole.code,
+            nameNepali: defRole.nameNepali,
+            nameEnglish: defRole.nameEnglish,
+            department: defRole.department,
+            description: defRole.description,
+            sortOrder: defRole.sortOrder,
+            isActive: true,
+          })
+        );
+      }
+    }
+
+    // Link employee.roleId
+    const allRoles = await roleRepo.find();
+    const roleMap = new Map<string, RoleEntity>();
+    allRoles.forEach((r) => roleMap.set(r.code, r));
+
+    const employeesToUpdate = await empRepo.find();
+    for (const emp of employeesToUpdate) {
+      if (!emp.roleId && roleMap.has(emp.role)) {
+        emp.roleId = roleMap.get(emp.role)!.id;
+        await empRepo.save(emp);
+      }
+    }
+
+    // Seed module_permission
+    for (const [roleCode, defaultPerms] of Object.entries(DEFAULT_ROLE_PERMISSIONS) as [string, string[]][]) {
+      const role = roleMap.get(roleCode);
+      if (!role) continue;
+      const isAdmin = roleCode === 'admin';
+
+      for (const mod of APP_MODULES) {
+        for (const perm of mod.permissions) {
+          const isGranted = isAdmin || defaultPerms.includes(perm.key);
+          const existing = await permRepo.findOne({
+            where: { roleId: role.id, permissionKey: perm.key },
+          });
+          if (!existing) {
+            await permRepo.save(
+              permRepo.create({
+                roleId: role.id,
+                moduleKey: mod.code,
+                permissionKey: perm.key,
+                isGranted,
+              })
+            );
+          }
+        }
+      }
+    }
+
+    // Seed default role permissions into setup_parameters for backward compatibility
     const paramRepo = AppDataSource.getRepository(SetupParameterEntity);
     for (const [role, perms] of Object.entries(DEFAULT_ROLE_PERMISSIONS)) {
       if (role === 'admin') continue;
       const existing = await paramRepo.findOne({ where: { group: 'role_permissions', slug: role } });
       if (!existing) {
-        await paramRepo.save(paramRepo.create({
-          group: 'role_permissions',
-          title: `अनुमति (${role})`,
-          slug: role,
-          uniqueIdentifier: `role_perm_${role}`,
-          orderby: 10,
-          isActive: true,
-          detail: { permissions: perms },
-        }));
+        await paramRepo.save(
+          paramRepo.create({
+            group: 'role_permissions',
+            title: `अनुमति (${role})`,
+            slug: role,
+            uniqueIdentifier: `role_perm_${role}`,
+            orderby: 10,
+            isActive: true,
+            detail: { permissions: perms },
+          })
+        );
       }
     }
   } catch (authSeedErr: any) {

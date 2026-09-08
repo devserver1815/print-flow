@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import { AppDataSource, isDatabaseConnected } from '../../database/data-source';
 import { DepartmentEntity } from './department.entity';
 import { OrderTypeEntity } from './order-type.entity';
@@ -9,35 +10,225 @@ import { ItemEntity } from './item.entity';
 import { EmployeeEntity } from '../payroll/employee.entity';
 import { ILike } from 'typeorm';
 
+import { RoleEntity } from './role.entity';
+import { ModulePermissionEntity } from './module-permission.entity';
+import { APP_MODULES, DEFAULT_ROLES, DEFAULT_ROLE_PERMISSIONS } from '../../config/app_modules';
+
 export class SettingsService {
+  private inMemoryDepartments: DepartmentEntity[] = [];
+  private inMemoryRoles: RoleEntity[] = DEFAULT_ROLES.map((role, index) => Object.assign(new RoleEntity(), {
+    id: `role-${role.code}`, code: role.code, nameNepali: role.nameNepali, nameEnglish: role.nameEnglish,
+    department: role.department, description: role.description, sortOrder: role.sortOrder || index, isActive: true,
+  }));
+  // In-memory fallback cache for role permissions
+  private inMemoryRolePermissions: Record<string, string[]> = {
+    ...DEFAULT_ROLE_PERMISSIONS,
+  };
+
+  private inMemoryEmployees: any[] = [
+    {
+      id: '4cc0f9f6-66f2-40f1-92ac-5ebe5f34789b',
+      employeeCode: 'EMP-१०१',
+      username: 'admin',
+      nameNepali: 'प्रशासक (System Admin)',
+      nameEnglish: 'System Administrator',
+      email: 'admin@printflow.local',
+      phone: '९८००००००००',
+      role: 'admin',
+      designationNepali: 'प्रमुख कार्यकारी / व्यवस्थापक',
+      isActive: true,
+      joiningDate: '2024-01-01',
+    },
+    {
+      id: '5dd1f9f6-66f2-40f1-92ac-5ebe5f34789c',
+      employeeCode: 'EMP-१०२',
+      username: 'deepak',
+      nameNepali: 'दीपक महर्जन',
+      nameEnglish: 'Deepak Maharjan',
+      email: 'deepak@printflow.local',
+      phone: '९८५१००००००',
+      role: 'design',
+      designationNepali: 'वरिष्ठ ग्राफिक डिजाइनर तथा सीटीपी इन्चार्ज',
+      isActive: true,
+      joiningDate: '2024-01-15',
+    },
+    {
+      id: '6ee2f9f6-66f2-40f1-92ac-5ebe5f34789d',
+      employeeCode: 'EMP-१०३',
+      username: 'ramesh',
+      nameNepali: 'रमेश तामाङ',
+      nameEnglish: 'Ramesh Tamang',
+      email: 'ramesh@printflow.local',
+      phone: '९८४१२३४५६७',
+      role: 'print',
+      designationNepali: 'हेड प्रिन्टिङ मेसिन अपरेटर (कलर म्याचिङ)',
+      isActive: true,
+      joiningDate: '2024-02-01',
+    },
+    {
+      id: '7ff3f9f6-66f2-40f1-92ac-5ebe5f34789e',
+      employeeCode: 'EMP-१०४',
+      username: 'sita',
+      nameNepali: 'सीता कार्की',
+      nameEnglish: 'Sita Karki',
+      email: 'sita@printflow.local',
+      phone: '९८६०००००००',
+      role: 'post_print',
+      designationNepali: 'बाइन्डिङ, फोल्डिङ तथा लेमिनेसन इन्चार्ज',
+      isActive: true,
+      joiningDate: '2024-02-10',
+    },
+    {
+      id: '8aa4f9f6-66f2-40f1-92ac-5ebe5f34789f',
+      employeeCode: 'EMP-१०५',
+      username: 'bikash',
+      nameNepali: 'विकास श्रेष्ठ',
+      nameEnglish: 'Bikash Shrestha',
+      email: 'bikash@printflow.local',
+      phone: '९८४०११२२३३',
+      role: 'delivery',
+      designationNepali: 'वितरण तथा डिस्प्याच अधिकृत',
+      isActive: true,
+      joiningDate: '2024-03-01',
+    },
+  ];
+
   // -------------------------------------------------------------
   // Role-Based Permissions Management (Admin Configurable)
   // -------------------------------------------------------------
   async getRolePermissionsMatrix() {
-    const { SYSTEM_PERMISSIONS, DEFAULT_ROLE_PERMISSIONS } = await import('../auth/auth.service');
-    const repo = AppDataSource.getRepository(SetupParameterEntity);
-    const stored = await repo.find({ where: { group: 'role_permissions' } });
+    const permissionsList = APP_MODULES.flatMap((m) =>
+      m.permissions.map((p) => ({
+        key: p.key,
+        label: `${p.nameNepali} (${p.nameEnglish})`,
+        category: m.nameNepali,
+        action: p.action,
+        description: p.description,
+      }))
+    );
 
-    const rolesList: { key: string; label: string; dept: string }[] = [
-      { key: 'admin', label: 'प्रशासक (Admin)', dept: 'सम्पूर्ण प्रणाली नियन्त्रण' },
-      { key: 'design', label: 'डिजाइनर (Design)', dept: 'डिजाइन तथा सीटीपी शाखा' },
-      { key: 'print', label: 'मेसिन अपरेटर (Print)', dept: 'अफसेट छपाई प्रेस' },
-      { key: 'post_print', label: 'फिनिसर / बाइन्डर (Post-Print)', dept: 'बाइन्डिङ तथा कटर' },
-      { key: 'delivery', label: 'डेलिभरी अधिकृत (Delivery)', dept: 'वितरण तथा डिस्प्याच' },
-      { key: 'accounting', label: 'लेखापाल (Accountant)', dept: 'बिलिङ तथा वित्तीय शाखा' },
-    ];
+    let dbRoles: RoleEntity[] = [];
 
-    const roles = rolesList.map((r) => {
-      if (r.key === 'admin') {
-        return { ...r, permissions: SYSTEM_PERMISSIONS.map((p) => p.key) };
+    if (isDatabaseConnected) {
+      try {
+        const roleRepo = AppDataSource.getRepository(RoleEntity);
+        const permRepo = AppDataSource.getRepository(ModulePermissionEntity);
+
+        dbRoles = await roleRepo.find({ order: { sortOrder: 'ASC' } });
+
+        // Seed roles if not present in table
+        if (dbRoles.length === 0) {
+          for (const defRole of DEFAULT_ROLES) {
+            await roleRepo.save(
+              roleRepo.create({
+                code: defRole.code,
+                nameNepali: defRole.nameNepali,
+                nameEnglish: defRole.nameEnglish,
+                department: defRole.department,
+                description: defRole.description,
+                sortOrder: defRole.sortOrder,
+                isActive: true,
+              })
+            );
+          }
+          dbRoles = await roleRepo.find({ order: { sortOrder: 'ASC' } });
+        }
+
+        const roles = await Promise.all(
+          dbRoles.map(async (r) => {
+            if (r.code === 'admin') {
+              return {
+                id: r.id,
+                key: r.code,
+                label: r.nameNepali,
+                dept: r.department || 'प्रशासन',
+                permissions: permissionsList.map((p) => p.key),
+              };
+            }
+
+            // Query module_permission
+            const grantedPerms = await permRepo.find({
+              where: { roleId: r.id, isGranted: true },
+            });
+
+            if (grantedPerms.length > 0) {
+              return {
+                id: r.id,
+                key: r.code,
+                label: r.nameNepali,
+                dept: r.department || 'शाखा',
+                permissions: grantedPerms.map((g) => g.permissionKey),
+              };
+            }
+
+            // Fallback to setup_parameters
+            try {
+              const paramRepo = AppDataSource.getRepository(SetupParameterEntity);
+              const param = await paramRepo.findOne({
+                where: { group: 'role_permissions', slug: r.code },
+              });
+              if (param?.detail?.permissions && Array.isArray(param.detail.permissions)) {
+                return {
+                  id: r.id,
+                  key: r.code,
+                  label: r.nameNepali,
+                  dept: r.department || 'शाखा',
+                  permissions: param.detail.permissions,
+                };
+              }
+            } catch {}
+
+            // Fallback to default
+            const fallback =
+              this.inMemoryRolePermissions[r.code] ||
+              (DEFAULT_ROLE_PERMISSIONS as Record<string, string[]>)[r.code] ||
+              [];
+
+            return {
+              id: r.id,
+              key: r.code,
+              label: r.nameNepali,
+              dept: r.department || 'शाखा',
+              permissions: fallback,
+            };
+          })
+        );
+
+        return {
+          modules: APP_MODULES,
+          permissionsList,
+          roles,
+        };
+      } catch (err: any) {
+        console.warn('Could not read roles/module_permission from DB:', err.message);
       }
-      const found = stored.find((s) => s.slug === r.key);
-      const perms = found?.detail?.permissions || (DEFAULT_ROLE_PERMISSIONS as Record<string, string[]>)[r.key] || [];
-      return { ...r, permissions: perms };
+    }
+
+    // In-Memory Fallback
+    const roles = DEFAULT_ROLES.map((r) => {
+      if (r.code === 'admin') {
+        return {
+          key: r.code,
+          label: r.nameNepali,
+          dept: r.department,
+          permissions: permissionsList.map((p) => p.key),
+        };
+      }
+      const perms =
+        this.inMemoryRolePermissions[r.code] ||
+        (DEFAULT_ROLE_PERMISSIONS as Record<string, string[]>)[r.code] ||
+        [];
+      return {
+        key: r.code,
+        label: r.nameNepali,
+        dept: r.department,
+        permissions: perms,
+      };
     });
 
     return {
-      permissionsList: SYSTEM_PERMISSIONS,
+      modules: APP_MODULES,
+      permissionsList,
       roles,
     };
   }
@@ -46,49 +237,96 @@ export class SettingsService {
     if (role === 'admin') {
       throw new Error('प्रशासक (Admin) का सबै अनुमतिहरू अपरिवर्तनीय हुन्छन्।');
     }
-    const repo = AppDataSource.getRepository(SetupParameterEntity);
-    let param = await repo.findOne({ where: { group: 'role_permissions', slug: role } });
 
-    if (!param) {
-      param = repo.create({
-        group: 'role_permissions',
-        title: `अनुमति (${role})`,
-        slug: role,
-        uniqueIdentifier: `role_perm_${role}`,
-        orderby: 10,
-        isActive: true,
-        detail: { permissions },
-      });
-    } else {
-      param.detail = { permissions };
+    this.inMemoryRolePermissions[role] = permissions;
+
+    if (isDatabaseConnected) {
+      try {
+        const roleRepo = AppDataSource.getRepository(RoleEntity);
+        const permRepo = AppDataSource.getRepository(ModulePermissionEntity);
+
+        let roleRecord = await roleRepo.findOne({ where: { code: role } });
+        if (!roleRecord) {
+          const defRole = DEFAULT_ROLES.find((r) => r.code === role);
+          if (defRole) {
+            roleRecord = await roleRepo.save(
+              roleRepo.create({
+                code: defRole.code,
+                nameNepali: defRole.nameNepali,
+                nameEnglish: defRole.nameEnglish,
+                department: defRole.department,
+                description: defRole.description,
+                sortOrder: defRole.sortOrder,
+                isActive: true,
+              })
+            );
+          }
+        }
+
+        if (roleRecord) {
+          // Upsert module permissions for each permission defined in app_modules
+          for (const mod of APP_MODULES) {
+            for (const perm of mod.permissions) {
+              const isGranted = permissions.includes(perm.key);
+              let existing = await permRepo.findOne({
+                where: { roleId: roleRecord.id, permissionKey: perm.key },
+              });
+
+              if (existing) {
+                existing.isGranted = isGranted;
+                existing.moduleKey = mod.code;
+                await permRepo.save(existing);
+              } else {
+                await permRepo.save(
+                  permRepo.create({
+                    roleId: roleRecord.id,
+                    moduleKey: mod.code,
+                    permissionKey: perm.key,
+                    isGranted,
+                  })
+                );
+              }
+            }
+          }
+        }
+
+        // Mirror to setup_parameters for backward compatibility
+        const paramRepo = AppDataSource.getRepository(SetupParameterEntity);
+        let param = await paramRepo.findOne({ where: { group: 'role_permissions', slug: role } });
+
+        if (!param) {
+          param = paramRepo.create({
+            group: 'role_permissions',
+            title: `अनुमति (${role})`,
+            slug: role,
+            uniqueIdentifier: `role_perm_${role}`,
+            orderby: 10,
+            isActive: true,
+            detail: { permissions },
+          });
+        } else {
+          param.detail = { permissions };
+        }
+
+        await paramRepo.save(param);
+      } catch (err: any) {
+        console.warn('Could not write module_permission to DB:', err.message);
+      }
     }
 
-    await repo.save(param);
     return { role, permissions };
   }
 
   async resetRolePermissions() {
-    const { DEFAULT_ROLE_PERMISSIONS } = await import('../auth/auth.service');
-    const repo = AppDataSource.getRepository(SetupParameterEntity);
+    this.inMemoryRolePermissions = { ...DEFAULT_ROLE_PERMISSIONS };
 
-    for (const [role, perms] of Object.entries(DEFAULT_ROLE_PERMISSIONS)) {
-      if (role === 'admin') continue;
-      let param = await repo.findOne({ where: { group: 'role_permissions', slug: role } });
-      if (!param) {
-        param = repo.create({
-          group: 'role_permissions',
-          title: `अनुमति (${role})`,
-          slug: role,
-          uniqueIdentifier: `role_perm_${role}`,
-          orderby: 10,
-          isActive: true,
-          detail: { permissions: perms },
-        });
-      } else {
-        param.detail = { permissions: perms };
+    if (isDatabaseConnected) {
+      for (const [role, perms] of Object.entries(DEFAULT_ROLE_PERMISSIONS) as [string, string[]][]) {
+        if (role === 'admin') continue;
+        await this.updateRolePermissions(role, perms);
       }
-      await repo.save(param);
     }
+
     return { reset: true };
   }
 
@@ -249,6 +487,7 @@ export class SettingsService {
         return repo.find({
           where: [
             { companyName: ILike(q) },
+            { accountCode: ILike(q) },
             { contactPerson: ILike(q) },
             { mobile: ILike(q) },
             { pan: ILike(q) },
@@ -260,13 +499,27 @@ export class SettingsService {
       }
       return repo.find({ take: 100, order: { createdAt: 'DESC' } });
     }
+    // Customers are master records.  Do not expose transient records when the
+    // database is unavailable: they would disappear on the next server restart.
     return [];
   }
 
   async createCustomer(data: Partial<CustomerEntity>): Promise<CustomerEntity> {
+    const fields = ['accountCode', 'companyName', 'contactPerson', 'pan', 'mobile', 'email', 'address'] as const;
+    const normalized: Partial<CustomerEntity> = {};
+    for (const field of fields) {
+      if (data[field] != null && typeof data[field] !== 'string') throw new Error('ग्राहक विवरण मान्य छैन');
+      normalized[field] = data[field]?.trim() || undefined;
+    }
+    if (!normalized.contactPerson) throw new Error('सम्पर्क व्यक्तिको नाम आवश्यक छ');
+    for (const [field, limit] of Object.entries({ accountCode: 100, companyName: 180, contactPerson: 160, pan: 64, mobile: 80, email: 320 })) {
+      if ((normalized[field as typeof fields[number]]?.length ?? 0) > limit) throw new Error('ग्राहक विवरणको लम्बाइ सीमा नाघ्यो');
+    }
+    data = normalized;
     if (isDatabaseConnected) {
       const repo = AppDataSource.getRepository(CustomerEntity);
       const customer = repo.create({
+        accountCode: data.accountCode?.trim() || null,
         companyName: data.companyName?.trim() || undefined,
         contactPerson: data.contactPerson?.trim() || 'ग्राहक',
         pan: data.pan?.trim() || undefined,
@@ -276,15 +529,17 @@ export class SettingsService {
       });
       return repo.save(customer);
     }
-    throw new Error('डाटाबेस जडान उपलब्ध छैन');
+    throw new Error('ग्राहक सुरक्षित गर्न डाटाबेस जडान आवश्यक छ');
   }
 
   async updateCustomer(id: string, data: Partial<CustomerEntity>): Promise<CustomerEntity> {
+    if (data.accountCode != null && (typeof data.accountCode !== 'string' || data.accountCode.trim().length > 100)) throw new Error('Invalid account code');
     if (isDatabaseConnected) {
       const repo = AppDataSource.getRepository(CustomerEntity);
       const customer = await repo.findOneBy({ id });
       if (!customer) throw new Error('ग्राहक फेला परेन');
 
+      if (data.accountCode !== undefined) customer.accountCode = data.accountCode?.trim() || null;
       if (data.companyName !== undefined) customer.companyName = data.companyName?.trim() || undefined;
       if (data.contactPerson !== undefined) customer.contactPerson = data.contactPerson?.trim() || customer.contactPerson;
       if (data.pan !== undefined) customer.pan = data.pan?.trim() || undefined;
@@ -294,7 +549,7 @@ export class SettingsService {
 
       return repo.save(customer);
     }
-    throw new Error('डाटाबेस जडान उपलब्ध छैन');
+    throw new Error('ग्राहक अद्यावधिक गर्न डाटाबेस जडान आवश्यक छ');
   }
 
   async deleteCustomer(id: string): Promise<boolean> {
@@ -303,7 +558,7 @@ export class SettingsService {
       const result = await repo.delete(id);
       return (result.affected || 0) > 0;
     }
-    throw new Error('डाटाबेस जडान उपलब्ध छैन');
+    throw new Error('ग्राहक हटाउन डाटाबेस जडान आवश्यक छ');
   }
 
   // -------------------------------------------------------------
@@ -317,43 +572,81 @@ export class SettingsService {
         order: { employeeCode: 'ASC' },
       });
     }
-    return [];
+    return this.inMemoryEmployees as EmployeeEntity[];
   }
 
   async createEmployee(data: Partial<EmployeeEntity>): Promise<EmployeeEntity> {
+    if (data.accountCode != null && (typeof data.accountCode !== 'string' || data.accountCode.trim().length > 100)) throw new Error('Invalid account code');
     const code = `EMP-${Math.floor(100 + Math.random() * 900)}`;
 
     if (isDatabaseConnected) {
       const repo = AppDataSource.getRepository(EmployeeEntity);
+      let roleCode = data.role || 'user';
+      if (data.roleId) {
+        const roleRecord = await AppDataSource.getRepository(RoleEntity).findOneBy({ id: data.roleId });
+        if (!roleRecord || !roleRecord.isActive) throw new Error('भूमिका फेला परेन वा निष्क्रिय छ');
+        roleCode = roleRecord.code;
+      }
       const username = data.username?.trim().toLowerCase() || (data.email ? data.email.split('@')[0].toLowerCase() : `emp_${Date.now().toString(36)}`);
 
       const newEmp = repo.create({
         employeeCode: code,
+      accountCode: data.accountCode?.trim() || null,
         username,
         nameNepali: data.nameNepali || 'नयाँ कर्मचारी',
         email: data.email || undefined,
         phone: data.phone || '',
         departmentId: data.departmentId || undefined,
         designationNepali: data.designationNepali || 'कर्मचारी',
-        role: data.role || 'design',
-        monthlyBaseSalary: Number(data.monthlyBaseSalary || 25000),
-        hourlyRate: Number(data.hourlyRate || 150),
+        role: roleCode,
+        roleId: data.roleId || undefined,
         joiningDate: data.joiningDate || new Date().toISOString().split('T')[0],
         isActive: true,
       });
 
       const saved = await repo.save(newEmp);
-      return repo.findOne({ where: { id: saved.id }, relations: ['department'] }) as Promise<EmployeeEntity>;
+      return repo.findOne({ where: { id: saved.id }, relations: ['department', 'roleRecord'] }) as Promise<EmployeeEntity>;
     }
-    throw new Error('डाटाबेस जडान उपलब्ध छैन');
+
+    const username = data.username?.trim().toLowerCase() || (data.email ? data.email.split('@')[0].toLowerCase() : `emp_${Date.now().toString(36)}`);
+    const fallbackRole = data.roleId ? this.inMemoryRoles.find(role => role.id === data.roleId) : undefined;
+    if (data.roleId && !fallbackRole) throw new Error('भूमिका फेला परेन');
+    const newEmp: any = {
+      id: crypto.randomUUID ? crypto.randomUUID() : `emp-${Date.now()}`,
+      employeeCode: code,
+      accountCode: data.accountCode?.trim() || null,
+      username,
+      nameNepali: data.nameNepali || 'नयाँ कर्मचारी',
+      email: data.email || undefined,
+      phone: data.phone || '',
+      departmentId: data.departmentId || undefined,
+      designationNepali: data.designationNepali || 'कर्मचारी',
+      role: fallbackRole?.code || data.role || 'user',
+      roleId: data.roleId || undefined,
+      joiningDate: data.joiningDate || new Date().toISOString().split('T')[0],
+      isActive: true,
+    };
+    this.inMemoryEmployees.push(newEmp);
+    return newEmp;
   }
 
   async updateEmployee(id: string, data: Partial<EmployeeEntity>): Promise<EmployeeEntity> {
+    if (data.accountCode !== undefined) {
+      if (data.accountCode !== null && (typeof data.accountCode !== 'string' || data.accountCode.trim().length > 100)) throw new Error('Invalid account code');
+      data.accountCode = data.accountCode?.trim() || null;
+    }
     if (isDatabaseConnected) {
       const repo = AppDataSource.getRepository(EmployeeEntity);
       const emp = await repo.findOne({ where: { id }, relations: ['department'] });
       if (!emp) throw new Error('कर्मचारी फेला परेन');
 
+      if (data.accountCode !== undefined) emp.accountCode = data.accountCode;
+      if (data.roleId !== undefined) {
+        const roleRecord = data.roleId ? await AppDataSource.getRepository(RoleEntity).findOneBy({ id: data.roleId }) : null;
+        if (data.roleId && (!roleRecord || !roleRecord.isActive)) throw new Error('भूमिका फेला परेन वा निष्क्रिय छ');
+        emp.roleId = data.roleId || undefined;
+        if (roleRecord) emp.role = roleRecord.code;
+      }
       if (data.username !== undefined) emp.username = data.username.trim().toLowerCase();
       if (data.nameNepali !== undefined) emp.nameNepali = data.nameNepali;
       if (data.email !== undefined) emp.email = data.email;
@@ -366,7 +659,11 @@ export class SettingsService {
       await repo.save(emp);
       return repo.findOne({ where: { id }, relations: ['department'] }) as Promise<EmployeeEntity>;
     }
-    throw new Error('डाटाबेस जडान उपलब्ध छैन');
+
+    const emp = this.inMemoryEmployees.find((e) => e.id === id);
+    if (!emp) throw new Error('कर्मचारी फेला परेन');
+    Object.assign(emp, data);
+    return emp;
   }
 
   // -------------------------------------------------------------
@@ -482,16 +779,115 @@ export class SettingsService {
       const repo = AppDataSource.getRepository(DepartmentEntity);
       return repo.find({ where: { isActive: true }, order: { sortOrder: 'ASC' } });
     }
-    return [];
+    return this.inMemoryDepartments.filter(department => department.isActive);
   }
 
   async createDepartment(data: Partial<DepartmentEntity>): Promise<DepartmentEntity> {
     if (isDatabaseConnected) {
       const repo = AppDataSource.getRepository(DepartmentEntity);
-      const dept = repo.create(data);
+      const code = data.code?.trim().toLowerCase().replace(/[^a-z0-9_]/g, '_');
+      if (!code || !data.nameNepali?.trim()) throw new Error('विभाग कोड र नाम आवश्यक छ');
+      const dept = repo.create({ ...data, code, nameNepali: data.nameNepali.trim() });
       return repo.save(dept);
     }
-    throw new Error('डाटाबेस जडान उपलब्ध छैन');
+    const code = data.code?.trim().toLowerCase().replace(/[^a-z0-9_]/g, '_');
+    if (!code || !data.nameNepali?.trim()) throw new Error('विभाग कोड र नाम आवश्यक छ');
+    if (this.inMemoryDepartments.some(department => department.code === code)) throw new Error('विभाग कोड पहिले नै प्रयोग भएको छ');
+    const department = Object.assign(new DepartmentEntity(), { ...data, id: `dept-${Date.now()}`, code, nameNepali: data.nameNepali.trim(), isActive: true, sortOrder: this.inMemoryDepartments.length });
+    this.inMemoryDepartments.push(department);
+    return department;
+  }
+
+  async updateDepartment(id: string, data: Partial<DepartmentEntity>): Promise<DepartmentEntity> {
+    const normalize = (department: DepartmentEntity) => {
+      if (data.code !== undefined) department.code = data.code.trim().toLowerCase().replace(/[^a-z0-9_]/g, '_');
+      if (data.nameNepali !== undefined) department.nameNepali = data.nameNepali.trim();
+      if (data.color !== undefined) department.color = data.color;
+      return department;
+    };
+    if (isDatabaseConnected) {
+      const repo = AppDataSource.getRepository(DepartmentEntity);
+      const department = await repo.findOneBy({ id });
+      if (!department) throw new Error('विभाग फेला परेन');
+      return repo.save(normalize(department));
+    }
+    const department = this.inMemoryDepartments.find(item => item.id === id);
+    if (!department) throw new Error('विभाग फेला परेन');
+    return normalize(department);
+  }
+
+  async deleteDepartment(id: string): Promise<void> {
+    if (isDatabaseConnected) {
+      const repo = AppDataSource.getRepository(DepartmentEntity);
+      const department = await repo.findOneBy({ id });
+      if (!department) throw new Error('विभाग फेला परेन');
+      department.isActive = false;
+      department.archivedAt = new Date();
+      await repo.save(department);
+      return;
+    }
+    const department = this.inMemoryDepartments.find(item => item.id === id);
+    if (!department) throw new Error('विभाग फेला परेन');
+    department.isActive = false;
+  }
+
+  async getRoles(): Promise<RoleEntity[]> {
+    if (!isDatabaseConnected) return this.inMemoryRoles.filter(role => role.isActive);
+    return AppDataSource.getRepository(RoleEntity).find({ where: { isActive: true }, relations: ['departmentRecord'], order: { sortOrder: 'ASC', nameNepali: 'ASC' } });
+  }
+
+  async createRole(data: Partial<RoleEntity>): Promise<RoleEntity> {
+    if (!isDatabaseConnected) {
+      const code = data.code?.trim().toLowerCase().replace(/[^a-z0-9_]/g, '_');
+      if (!code || !data.nameNepali?.trim() || !data.nameEnglish?.trim()) throw new Error('भूमिका कोड र दुवै नाम आवश्यक छन्');
+      if (this.inMemoryRoles.some(role => role.code === code)) throw new Error('भूमिका कोड पहिले नै प्रयोग भएको छ');
+      const role = Object.assign(new RoleEntity(), { ...data, id: `role-${Date.now()}`, code, nameNepali: data.nameNepali.trim(), nameEnglish: data.nameEnglish.trim(), department: data.department || 'सामान्य', departmentId: data.departmentId || null, sortOrder: this.inMemoryRoles.length, isActive: true });
+      this.inMemoryRoles.push(role);
+      return role;
+    }
+    const code = data.code?.trim().toLowerCase().replace(/[^a-z0-9_]/g, '_');
+    if (!code || !data.nameNepali?.trim() || !data.nameEnglish?.trim()) throw new Error('भूमिका कोड र दुवै नाम आवश्यक छन्');
+    if (data.departmentId) {
+      const department = await AppDataSource.getRepository(DepartmentEntity).findOneBy({ id: data.departmentId });
+      if (!department) throw new Error('विभाग फेला परेन');
+    }
+    const repo = AppDataSource.getRepository(RoleEntity);
+    const role = repo.create({ ...data, code, nameNepali: data.nameNepali.trim(), nameEnglish: data.nameEnglish.trim(), departmentId: data.departmentId || null, department: data.department || 'सामान्य' });
+    return repo.save(role);
+  }
+
+  async updateRole(id: string, data: Partial<RoleEntity>): Promise<RoleEntity> {
+    const normalize = (role: RoleEntity) => {
+      if (data.code !== undefined) role.code = data.code.trim().toLowerCase().replace(/[^a-z0-9_]/g, '_');
+      if (data.nameNepali !== undefined) role.nameNepali = data.nameNepali.trim();
+      if (data.nameEnglish !== undefined) role.nameEnglish = data.nameEnglish.trim();
+      if (data.description !== undefined) role.description = data.description || undefined;
+      if (data.departmentId !== undefined) role.departmentId = data.departmentId || null;
+      return role;
+    };
+    if (isDatabaseConnected) {
+      const repo = AppDataSource.getRepository(RoleEntity);
+      const role = await repo.findOneBy({ id });
+      if (!role) throw new Error('भूमिका फेला परेन');
+      return repo.save(normalize(role));
+    }
+    const role = this.inMemoryRoles.find(item => item.id === id);
+    if (!role) throw new Error('भूमिका फेला परेन');
+    return normalize(role);
+  }
+
+  async deleteRole(id: string): Promise<void> {
+    if (isDatabaseConnected) {
+      const repo = AppDataSource.getRepository(RoleEntity);
+      const role = await repo.findOneBy({ id });
+      if (!role) throw new Error('भूमिका फेला परेन');
+      role.isActive = false;
+      await repo.save(role);
+      return;
+    }
+    const role = this.inMemoryRoles.find(item => item.id === id);
+    if (!role) throw new Error('भूमिका फेला परेन');
+    role.isActive = false;
   }
 
   async getOrderTypes(): Promise<OrderTypeEntity[]> {

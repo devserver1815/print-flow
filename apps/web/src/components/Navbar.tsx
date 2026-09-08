@@ -20,19 +20,22 @@ export const Navbar: React.FC = () => {
   const roleInfo = roleLabels[userRole] || roleLabels.admin;
 
   return (
-    <header className="h-16 bg-white border-b border-slate-200 px-6 flex items-center justify-between sticky top-0 z-20 shadow-xs">
+    <header className="h-16 bg-white border-b border-stone-200 px-6 flex items-center justify-between sticky top-0 z-20 shadow-xs">
       {/* Search Bar */}
       <div className="flex items-center gap-3 w-80">
         <div className="relative w-full">
           <Search
-            size={18}
-            className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
+            size={16}
+            className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-400"
           />
           <input
             type="text"
             placeholder={t.common.search}
-            className="w-full pl-10 pr-4 py-2 text-xs sm:text-sm bg-slate-50/70 border border-slate-200/90 rounded-xl focus:outline-none focus:ring-2 focus:ring-teal-600/15 focus:border-teal-600 focus:bg-white transition-all text-slate-900 font-semibold placeholder:text-slate-400 placeholder:font-normal"
+            className="w-full pl-9 pr-12 py-1.5 text-xs bg-stone-50/80 border border-stone-200 rounded-none focus:outline-none focus:ring-2 focus:ring-stone-900/10 focus:border-stone-900 focus:bg-white transition-all text-stone-900 font-medium placeholder:text-stone-400"
           />
+          <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-mono font-bold text-stone-400 bg-stone-100 border border-stone-200 px-1.5 py-0.5 rounded pointer-events-none">
+            ⌘K
+          </span>
         </div>
       </div>
 
@@ -43,44 +46,44 @@ export const Navbar: React.FC = () => {
           <span>{t.nav.systemStatus}: अनलाइन</span>
         </div>
 
-        <button className="p-2 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-xl transition-colors relative">
-          <Bell size={20} />
+        <button className="p-2 text-stone-500 hover:text-stone-800 hover:bg-stone-100 rounded-none transition-colors relative">
+          <Bell size={18} />
           <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-rose-500 rounded-full ring-2 ring-white"></span>
         </button>
 
         {/* Authenticated User Menu (No simulation dropdown) */}
-        <div className="relative pl-3 border-l border-slate-200">
+        <div className="relative pl-3 border-l border-stone-200">
           <button
             onClick={() => setShowProfileMenu(!showProfileMenu)}
-            className="flex items-center gap-2.5 p-1.5 rounded-xl hover:bg-slate-50 transition-all border border-slate-200 shadow-xs group"
+            className="flex items-center gap-2.5 p-1.5 rounded-none hover:bg-stone-100 transition-all border border-stone-200 shadow-xs group"
           >
-            <div className="w-8 h-8 rounded-lg bg-teal-50 border border-teal-200 flex items-center justify-center text-teal-700 font-bold text-xs">
+            <div className="w-8 h-8 rounded-none bg-stone-900 text-white flex items-center justify-center font-bold text-xs">
               {user?.nameNepali ? user.nameNepali.charAt(0) : <User size={16} />}
             </div>
             <div className="text-left hidden md:block">
-              <p className="text-xs font-bold text-slate-900 leading-tight">
+              <p className="text-xs font-bold text-stone-900 leading-tight">
                 {user?.nameNepali || 'प्रशासक'}
               </p>
-              <p className="text-[10px] text-teal-600 font-semibold">{roleInfo.label}</p>
+              <p className="text-[10px] text-stone-500 font-semibold">{roleInfo.label}</p>
             </div>
-            <ChevronDown size={14} className="text-slate-400 ml-1 group-hover:text-slate-600 transition-colors" />
+            <ChevronDown size={14} className="text-stone-400 ml-1 group-hover:text-stone-600 transition-colors" />
           </button>
 
           {showProfileMenu && (
-            <div className="absolute right-0 mt-2 w-64 bg-white rounded-2xl shadow-2xl border border-slate-200 py-2 z-50 animate-fadeIn">
+            <div className="absolute right-0 mt-2 w-64 bg-white rounded-none shadow-xl border border-stone-200 py-2 z-50 animate-fadeIn">
               {/* Profile Details Header */}
-              <div className="px-4 py-3 border-b border-slate-100">
-                <p className="text-xs font-bold text-slate-900 leading-tight">
+              <div className="px-4 py-3 border-b border-stone-100">
+                <p className="text-xs font-bold text-stone-900 leading-tight">
                   {user?.nameNepali}
                 </p>
-                <p className="text-[11px] text-slate-500 mt-0.5 font-mono">
+                <p className="text-[11px] text-stone-500 mt-0.5 font-mono">
                   {user?.username ? `@${user.username}` : (user?.phone || user?.employeeCode)}
                 </p>
                 <div className="mt-2 flex items-center gap-1.5">
-                  <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-teal-50 text-teal-700 border border-teal-200">
+                  <span className="px-2 py-0.5 rounded-none text-[10px] font-bold bg-stone-100 text-stone-700 border border-stone-200">
                     {roleInfo.label}
                   </span>
-                  <span className="text-[10px] text-slate-400 font-mono">
+                  <span className="text-[10px] text-stone-400 font-mono">
                     {user?.employeeCode}
                   </span>
                 </div>
@@ -88,8 +91,8 @@ export const Navbar: React.FC = () => {
 
               {/* Menu items */}
               <div className="py-1">
-                <div className="px-4 py-2 text-[11px] text-slate-500 border-b border-slate-50">
-                  शाखा: <strong className="text-slate-700">{user?.department?.nameNepali || roleInfo.dept}</strong>
+                <div className="px-4 py-2 text-[11px] text-stone-500 border-b border-stone-50">
+                  शाखा: <strong className="text-stone-700">{user?.department?.nameNepali || roleInfo.dept}</strong>
                 </div>
 
                 <button

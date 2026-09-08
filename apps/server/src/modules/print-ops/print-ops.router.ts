@@ -14,4 +14,7 @@ router.patch('/orders/:id/status', (req, res) => printOpsController.updateOrderS
 router.get('/inventory', (req, res) => printOpsController.getPaperStocks(req, res));
 router.post('/inventory', (req, res) => printOpsController.createPaperStock(req, res));
 
+// Drafted Lists routes (unrecorded customers & products)
+router.get('/drafted-lists', (req, res) => printOpsController.getDraftedLists(req, res));
+
 export const printOpsRouter = router;

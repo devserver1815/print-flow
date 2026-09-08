@@ -66,7 +66,7 @@ export const AccountingPage: React.FC = () => {
     {
       header: t.accounting.invoiceNo,
       accessor: (row) => (
-        <span className="font-mono font-bold text-teal-700">{row.invoiceNumber}</span>
+        <span className="font-mono font-bold text-stone-950">{row.invoiceNumber}</span>
       ),
     },
     {
@@ -174,67 +174,67 @@ export const AccountingPage: React.FC = () => {
       />
 
       {/* Overview Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-5 mb-6">
-        <Card className="border-l-4 border-l-teal-600">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-xs font-bold text-slate-500 uppercase">कुल बिलिङ रकम</p>
-              <h4 className="text-2xl font-extrabold text-slate-900 mt-1">
-                {formatNepaliCurrency(totalInvoiced)}
-              </h4>
-              <p className="text-xs text-teal-600 font-medium mt-1">जारी गरिएका सबै बिल</p>
-            </div>
-            <Receipt size={28} className="text-teal-600" />
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
+        <div className="bg-white p-5 rounded-none border border-stone-200 shadow-xs flex items-center justify-between">
+          <div>
+            <p className="text-[11px] font-bold text-stone-500 uppercase tracking-wider">कुल बिलिङ रकम</p>
+            <h4 className="text-2xl font-black text-stone-950 mt-1 font-mono">
+              {formatNepaliCurrency(totalInvoiced)}
+            </h4>
+            <p className="text-xs text-stone-500 font-medium mt-1">जारी गरिएका सबै बिल</p>
           </div>
-        </Card>
+          <div className="w-11 h-11 rounded-none bg-stone-100 text-stone-800 flex items-center justify-center border border-stone-200">
+            <Receipt size={22} />
+          </div>
+        </div>
 
-        <Card className="border-l-4 border-l-amber-600">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-xs font-bold text-slate-500 uppercase">
-                {t.accounting.vat}
-              </p>
-              <h4 className="text-2xl font-extrabold text-slate-900 mt-1">
-                {formatNepaliCurrency(totalVat)}
-              </h4>
-              <p className="text-xs text-amber-600 font-medium mt-1">सरकारलाई बुझाउनुपर्ने कर</p>
-            </div>
-            <DollarSign size={28} className="text-amber-600" />
+        <div className="bg-white p-5 rounded-none border border-stone-200 shadow-xs flex items-center justify-between">
+          <div>
+            <p className="text-[11px] font-bold text-stone-500 uppercase tracking-wider">
+              {t.accounting.vat}
+            </p>
+            <h4 className="text-2xl font-black text-stone-950 mt-1 font-mono">
+              {formatNepaliCurrency(totalVat)}
+            </h4>
+            <p className="text-xs text-stone-500 font-medium mt-1">सरकारलाई बुझाउनुपर्ने कर</p>
           </div>
-        </Card>
+          <div className="w-11 h-11 rounded-none bg-stone-100 text-stone-800 flex items-center justify-center border border-stone-200">
+            <DollarSign size={22} />
+          </div>
+        </div>
 
-        <Card className="border-l-4 border-l-blue-600">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-xs font-bold text-slate-500 uppercase">सक्रिय खाताहरू</p>
-              <h4 className="text-3xl font-extrabold text-slate-900 mt-1 font-mono">
-                {toNepaliDigits(accounts.length)}
-              </h4>
-              <p className="text-xs text-blue-600 font-medium mt-1">वर्गीकृत लेजर खाता</p>
-            </div>
-            <BookOpen size={28} className="text-blue-600" />
+        <div className="bg-white p-5 rounded-none border border-stone-200 shadow-xs flex items-center justify-between">
+          <div>
+            <p className="text-[11px] font-bold text-stone-500 uppercase tracking-wider">सक्रिय खाताहरू</p>
+            <h4 className="text-3xl font-black text-stone-950 mt-1 font-mono">
+              {toNepaliDigits(accounts.length)}
+            </h4>
+            <p className="text-xs text-stone-500 font-medium mt-1">वर्गीकृत लेजर खाता</p>
           </div>
-        </Card>
+          <div className="w-11 h-11 rounded-none bg-stone-100 text-stone-800 flex items-center justify-center border border-stone-200">
+            <BookOpen size={22} />
+          </div>
+        </div>
       </div>
 
       {/* Tabs */}
-      <div className="flex items-center gap-3 border-b border-slate-200 mb-6">
+      <div className="flex items-center gap-2 border-b border-stone-200 mb-6">
         <button
           onClick={() => setActiveTab('invoices')}
-          className={`pb-3 px-2 text-sm font-bold border-b-2 transition-all ${
+          className={`pb-2.5 px-3 text-sm font-bold border-b-2 transition-all ${
             activeTab === 'invoices'
-              ? 'border-teal-700 text-teal-700'
-              : 'border-transparent text-slate-500 hover:text-slate-800'
+              ? 'border-stone-900 text-stone-950'
+              : 'border-transparent text-stone-500 hover:text-stone-800'
           }`}
         >
           {t.accounting.invoices}
         </button>
         <button
           onClick={() => setActiveTab('accounts')}
-          className={`pb-3 px-2 text-sm font-bold border-b-2 transition-all ${
+          className={`pb-2.5 px-3 text-sm font-bold border-b-2 transition-all ${
             activeTab === 'accounts'
-              ? 'border-teal-700 text-teal-700'
-              : 'border-transparent text-slate-500 hover:text-slate-800'
+              ? 'border-stone-900 text-stone-950'
+              : 'border-transparent text-stone-500 hover:text-stone-800'
           }`}
         >
           {t.accounting.chartOfAccounts}
@@ -298,7 +298,7 @@ export const AccountingPage: React.FC = () => {
           />
 
           {/* Automatic 13% VAT Calculation Breakdown */}
-          <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-2 text-sm">
+          <div className="p-4 bg-slate-50 border border-slate-200 rounded-none space-y-2 text-sm">
             <div className="flex justify-between text-slate-600">
               <span>{t.accounting.subtotal}:</span>
               <span className="font-mono">{formatNepaliCurrency(form.subtotal)}</span>

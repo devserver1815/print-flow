@@ -40,6 +40,12 @@ router.patch('/employees/:id', requireRole(['admin']), (req, res) => settingsCon
 // -------------------------------------------------------------
 router.get('/departments', (req, res) => settingsController.getDepartments(req, res));
 router.post('/departments', requireRole(['admin']), (req, res) => settingsController.createDepartment(req, res));
+router.patch('/departments/:id', requireRole(['admin']), (req, res) => settingsController.updateDepartment(req, res));
+router.delete('/departments/:id', requireRole(['admin']), (req, res) => settingsController.deleteDepartment(req, res));
+router.get('/roles', (req, res) => settingsController.getRoles(req, res));
+router.post('/roles', requireRole(['admin']), (req, res) => settingsController.createRole(req, res));
+router.patch('/roles/:id', requireRole(['admin']), (req, res) => settingsController.updateRole(req, res));
+router.delete('/roles/:id', requireRole(['admin']), (req, res) => settingsController.deleteRole(req, res));
 
 // -------------------------------------------------------------
 // Order Types (अर्डर प्रकार तथा कार्यप्रवाह ढाँचाहरू)
@@ -69,4 +75,3 @@ router.put('/permissions/:role', requireRole(['admin']), (req, res) => settingsC
 router.post('/permissions/reset', requireRole(['admin']), (req, res) => settingsController.resetRolePermissions(req, res));
 
 export const settingsRouter = router;
-

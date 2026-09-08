@@ -19,15 +19,15 @@ export const Card: React.FC<CardProps> = ({
   return (
     <div
       className={twMerge(
-        clsx('bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden', className)
+        clsx('bg-white border border-stone-200 rounded-none shadow-xs overflow-hidden', className)
       )}
       {...props}
     >
       {(title || action) && (
-        <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between gap-4">
+        <div className="px-6 py-4 border-b border-stone-100 flex items-center justify-between gap-4">
           <div>
-            {title && <h3 className="text-base font-bold text-slate-800">{title}</h3>}
-            {subtitle && <p className="text-xs text-slate-500 mt-0.5">{subtitle}</p>}
+            {title && <h3 className="text-base font-bold text-stone-900">{title}</h3>}
+            {subtitle && <p className="text-xs text-stone-500 mt-0.5">{subtitle}</p>}
           </div>
           {action && <div>{action}</div>}
         </div>

@@ -8,7 +8,7 @@ import { env } from '../config/env.config';
  */
 export const staticFileMiddleware = express.static(env.staticDir, {
   maxAge: env.isProduction ? '1d' : 0,
-  index: false, // Explicit fallback handles index.html
+  index: 'index.html',
 });
 
 /**
@@ -20,8 +20,8 @@ export function spaFallbackMiddleware(
   res: Response,
   next: NextFunction
 ) {
-  // Only handle GET requests for SPA navigation
-  if (req.method !== 'GET') {
+  // Only handle GET and HEAD requests for SPA navigation
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
     return next();
   }
 

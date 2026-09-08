@@ -52,10 +52,23 @@ export interface Department {
   isActive: boolean;
 }
 
-export type UserRole = 'admin' | 'design' | 'print' | 'post_print' | 'delivery' | 'accounting' | 'user';
+export type UserRole = string;
+
+export interface Role {
+  id: string;
+  code: string;
+  nameNepali: string;
+  nameEnglish: string;
+  departmentId?: string | null;
+  departmentRecord?: Department;
+  description?: string;
+  sortOrder: number;
+  isActive: boolean;
+}
 
 export interface Employee {
   id: string;
+  accountCode?: string | null;
   username?: string;
   employeeCode: string;
   nameNepali: string;
@@ -65,14 +78,14 @@ export interface Employee {
   department?: Department;
   designationNepali: string;
   role: UserRole;
-  monthlyBaseSalary?: number;
-  hourlyRate?: number;
+  roleId?: string;
   joiningDate?: string;
   isActive: boolean;
 }
 
 export interface Customer {
   id: string;
+  accountCode?: string | null;
   companyName?: string;
   contactPerson: string;
   pan?: string;
@@ -155,6 +168,33 @@ export interface JobOrder {
   createdAt: string;
 }
 
+export interface OrderActivity {
+  id: string;
+  orderId: string;
+  actorUserId?: string;
+  actorName?: string;
+  department?: string;
+  activityType: string;
+  message: string;
+  fromDepartment?: string;
+  toDepartment?: string;
+  fromStatus?: string;
+  toStatus?: string;
+  createdAt: string;
+}
+
+export interface PublicOrderStatus {
+  orderNumber: string;
+  jobTitle: string;
+  paperType: string;
+  quantity: number;
+  stage: JobOrder['stage'];
+  status: string;
+  deliveryDate?: string;
+  createdAt: string;
+  timeline: Array<{ stage: string; occurredAt: string }>;
+}
+
 export interface PaperStock {
   id: string;
   paperName: string;
@@ -222,6 +262,16 @@ async function fetchJson<T>(url: string, options?: RequestInit): Promise<T> {
   return body.data;
 }
 
+async function fetchPublicJson<T>(url: string): Promise<T> {
+  const res = await fetch(url);
+  if (!res.ok) {
+    const errorBody = await res.json().catch(() => ({}));
+    throw new Error(errorBody.message || `अनुरोध असफल भयो (${res.status})`);
+  }
+  const body: ApiResponse<T> = await res.json();
+  return body.data;
+}
+
 // Print Operations & Enterprise Setup API
 export const api = {
   // -------------------------------------------------------------
@@ -279,6 +329,15 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(data),
     }),
+  updateDepartment: (id: string, data: Partial<Department>) =>
+    fetchJson<Department>(`${BASE_URL}/settings/departments/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
+  deleteDepartment: (id: string) => fetchJson(`${BASE_URL}/settings/departments/${id}`, { method: 'DELETE' }),
+  getRoles: () => fetchJson<Role[]>(`${BASE_URL}/settings/roles`),
+  createRole: (data: Partial<Role>) =>
+    fetchJson<Role>(`${BASE_URL}/settings/roles`, { method: 'POST', body: JSON.stringify(data) }),
+  updateRole: (id: string, data: Partial<Role>) =>
+    fetchJson<Role>(`${BASE_URL}/settings/roles/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
+  deleteRole: (id: string) => fetchJson(`${BASE_URL}/settings/roles/${id}`, { method: 'DELETE' }),
   getOrderTypes: () => fetchJson<any[]>(`${BASE_URL}/settings/order-types`),
 
   // Setup: Unified Parameters (Machines, Measurement Units, Finishing)
@@ -378,6 +437,12 @@ export const api = {
   // Orders
   getOrders: () => fetchJson<JobOrder[]>(`${BASE_URL}/print-ops/orders`),
   getOrderById: (id: string) => fetchJson<JobOrder>(`${BASE_URL}/print-ops/orders/${id}`),
+  getOrderByNumberOrCode: (idOrNumber: string) =>
+    fetchJson<JobOrder>(`${BASE_URL}/print-ops/orders/${encodeURIComponent(idOrNumber)}`),
+  getOrderActivities: (idOrNumber: string) =>
+    fetchJson<OrderActivity[]>(`${BASE_URL}/print-ops/orders/${encodeURIComponent(idOrNumber)}/activities`),
+  getPublicOrderStatus: (orderNumber: string) =>
+    fetchPublicJson<PublicOrderStatus>(`${BASE_URL}/public/order-status/${encodeURIComponent(orderNumber)}`),
   createOrder: (data: Partial<JobOrder>) =>
     fetchJson<JobOrder>(`${BASE_URL}/print-ops/orders`, {
       method: 'POST',
@@ -405,4 +470,8 @@ export const api = {
       body: JSON.stringify(data),
     }),
   getAccounts: () => fetchJson<AccountItem[]>(`${BASE_URL}/accounting/accounts`),
+
+  // Drafted Lists (unrecorded customers & products)
+  getDraftedLists: (type?: string) =>
+    fetchJson<any[]>(`${BASE_URL}/print-ops/drafted-lists${type ? `?type=${encodeURIComponent(type)}` : ''}`),
 };

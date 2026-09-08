@@ -5,7 +5,7 @@ import { Navbar } from '../components/Navbar';
 
 export const AppLayout: React.FC = () => {
   return (
-    <div className="flex min-h-screen bg-slate-100/70">
+    <div className="flex min-h-screen bg-[#f8f8f6]">
       {/* Persistent Left Sidebar */}
       <Sidebar />
 

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { PlusCircle, Search, Filter, CheckCircle, ArrowRight } from 'lucide-react';
 import { PageHeader } from '../../components/PageHeader';
@@ -6,6 +7,7 @@ import { Card } from '../../components/Card';
 import { Button } from '../../components/Button';
 import { Badge } from '../../components/Badge';
 import { Table, Column } from '../../components/Table';
+import { TableToolbar } from '../../components/TableToolbar';
 import { Modal } from '../../components/Modal';
 import { Input } from '../../components/Input';
 import { Select } from '../../components/Select';
@@ -13,6 +15,7 @@ import { t, toNepaliDigits, formatNepaliCurrency } from '../../locales/i18n';
 import { api, JobOrder } from '../../services/api';
 
 export const OrdersPage: React.FC = () => {
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
   const [selectedStage, setSelectedStage] = useState('सबै');
@@ -111,15 +114,22 @@ export const OrdersPage: React.FC = () => {
     {
       header: t.orders.orderNumber,
       accessor: (row) => (
-        <span className="font-mono font-bold text-teal-700">{row.orderNumber}</span>
+        <button
+          type="button"
+          onClick={() => navigate(`/order-status/${encodeURIComponent(row.orderNumber)}`)}
+          className="font-mono font-bold text-stone-950 hover:text-stone-700 hover:underline text-left cursor-pointer"
+          title="अर्डर स्थिति तथा टाइमलाइन हेर्न क्लिक गर्नुहोस्"
+        >
+          {row.orderNumber}
+        </button>
       ),
     },
     {
       header: t.orders.jobTitle,
       accessor: (row) => (
         <div>
-          <p className="font-bold text-slate-800">{row.jobTitle}</p>
-          <span className="text-xs text-slate-400">{row.paperType}</span>
+          <p className="font-bold text-stone-900">{row.jobTitle}</p>
+          <span className="text-xs text-stone-500">{row.paperType}</span>
         </div>
       ),
     },
@@ -127,21 +137,21 @@ export const OrdersPage: React.FC = () => {
       header: t.orders.customerName,
       accessor: (row) => (
         <div>
-          <p className="font-medium text-slate-800">{row.customerName}</p>
-          <p className="text-xs text-slate-400">{row.phone}</p>
+          <p className="font-medium text-stone-800">{row.customerName}</p>
+          <p className="text-xs text-stone-400">{row.phone}</p>
         </div>
       ),
     },
     {
       header: t.orders.quantity,
       accessor: (row) => (
-        <span className="font-semibold">{toNepaliDigits(row.quantity)} थान</span>
+        <span className="font-semibold text-stone-800">{toNepaliDigits(row.quantity)} थान</span>
       ),
     },
     {
       header: t.orders.totalPrice,
       accessor: (row) => (
-        <span className="font-bold text-slate-900">
+        <span className="font-bold text-stone-950 font-mono">
           {formatNepaliCurrency(row.totalPrice)}
         </span>
       ),
@@ -155,7 +165,7 @@ export const OrdersPage: React.FC = () => {
     {
       header: t.orders.deliveryDate,
       accessor: (row) => (
-        <span className="text-xs text-slate-600 font-medium">
+        <span className="text-xs text-stone-600 font-medium">
           {toNepaliDigits(row.deliveryDate)}
         </span>
       ),
@@ -165,12 +175,21 @@ export const OrdersPage: React.FC = () => {
       accessor: (row) => {
         const next = getNextStage(row.stage);
         return (
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
+            <Button
+              variant="outline"
+              size="sm"
+              className="text-xs text-stone-700 border-stone-300 hover:bg-stone-100"
+              onClick={() => navigate(`/order-status/${encodeURIComponent(row.orderNumber)}`)}
+              title="अर्डर स्थिति तथा टाइमलाइन ट्र्याक गर्नुहोस्"
+            >
+              स्थिति
+            </Button>
             {next ? (
               <Button
                 variant="outline"
                 size="sm"
-                className="text-xs border-teal-600 text-teal-700 hover:bg-teal-50"
+                className="text-xs border-stone-800 text-stone-900 hover:bg-stone-100 font-semibold"
                 onClick={() =>
                   updateStatusMutation.mutate({ id: row.id, stage: next })
                 }
@@ -204,52 +223,7 @@ export const OrdersPage: React.FC = () => {
       <PageHeader
         title={t.orders.title}
         subtitle="छापाखानाका सबै सक्रिय तथा सम्पन्न जब अर्डरहरूको व्यवस्थापन"
-        action={
-          <Button
-            variant="primary"
-            icon={<PlusCircle size={18} />}
-            onClick={() => setIsModalOpen(true)}
-          >
-            {t.orders.newOrder}
-          </Button>
-        }
       />
-
-      {/* Filter and Search Bar */}
-      <Card className="mb-6">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="relative flex-1">
-            <Search
-              size={18}
-              className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
-            />
-            <input
-              type="text"
-              placeholder="अर्डर नं., कामको नाम वा ग्राहकको नाम खोज्नुहोस्..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="w-full pl-10 pr-4 py-2.5 text-xs sm:text-sm bg-slate-50/70 border border-slate-200/90 rounded-xl text-slate-900 font-semibold placeholder:text-slate-400 placeholder:font-normal hover:bg-slate-50 hover:border-slate-300 focus:outline-none focus:bg-white focus:ring-2 focus:ring-teal-600/15 focus:border-teal-600 shadow-xs transition-all"
-            />
-          </div>
-
-          <div className="flex items-center gap-2 overflow-x-auto pb-1 md:pb-0">
-            <Filter size={16} className="text-slate-400 shrink-0" />
-            {stagesList.map((stage) => (
-              <button
-                key={stage}
-                onClick={() => setSelectedStage(stage)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${
-                  selectedStage === stage
-                    ? 'bg-teal-700 text-white shadow-sm'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                }`}
-              >
-                {stage}
-              </button>
-            ))}
-          </div>
-        </div>
-      </Card>
 
       {/* Orders Table */}
       <Table
@@ -257,6 +231,7 @@ export const OrdersPage: React.FC = () => {
         data={filteredOrders}
         keyExtractor={(r) => r.id}
         loading={isLoading}
+        toolbar={<TableToolbar search={search} setSearch={setSearch} placeholder="अर्डर नं., काम वा ग्राहक खोज्नुहोस्..." filters={stagesList.map(stage => <button key={stage} onClick={() => setSelectedStage(stage)} className={`px-2 py-1 ${selectedStage === stage ? 'bg-stone-900 text-white' : 'text-stone-600 hover:bg-stone-100'}`}>{stage}</button>)} action={<Button size="sm" variant="primary" icon={<PlusCircle size={15} />} onClick={() => navigate('/orders/new')}>{t.orders.newOrder}</Button>} />}
       />
 
       {/* Create Order Modal */}
@@ -334,7 +309,7 @@ export const OrdersPage: React.FC = () => {
               required
             />
           </div>
-          <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg flex items-center justify-between text-sm">
+          <div className="p-3 bg-slate-50 border border-slate-200 rounded-none flex items-center justify-between text-sm">
             <span className="text-slate-600 font-medium">{t.orders.totalPrice}:</span>
             <span className="font-extrabold text-teal-700 text-base">
               {formatNepaliCurrency(form.quantity * form.unitPrice)}
