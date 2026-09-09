@@ -32,9 +32,9 @@ const productionPackage = {
   name: 'printflow-production',
   version: serverPackage.version,
   private: true,
-  main: 'dist/server.js',
+  main: 'app.js',
   scripts: {
-    start: 'node dist/server.js',
+    start: 'node app.js',
     migrate: 'typeorm migration:run -d dist/database/data-source.js',
   },
   engines: { node: '>=22' },
@@ -42,4 +42,6 @@ const productionPackage = {
 };
 
 fs.writeFileSync(path.join(release, 'package.json'), `${JSON.stringify(productionPackage, null, 2)}\n`);
+// cPanel's Setup Node.js App expects a startup file in the application root.
+fs.writeFileSync(path.join(release, 'app.js'), `require('./dist/server').bootstrap().catch((error) => {\n  console.error(error);\n  process.exit(1);\n});\n`);
 console.log(`Prepared production release at ${release}`);
