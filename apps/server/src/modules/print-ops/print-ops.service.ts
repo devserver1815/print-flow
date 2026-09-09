@@ -19,7 +19,7 @@ export class PrintOpsService {
     if (isDatabaseConnected) {
       order = await AppDataSource.getRepository(JobOrderEntity).findOne({ where: { orderNumber } });
     } else {
-      order = fallbackOrders.find((candidate) => candidate.orderNumber === orderNumber) || null;
+      throw new Error('Database connection is unavailable');
     }
     if (!order) return null;
 
@@ -48,7 +48,7 @@ export class PrintOpsService {
         order: { createdAt: 'DESC' },
       });
     }
-    return fallbackOrders;
+    throw new Error('Database connection is unavailable');
   }
 
   async getOrderById(identifier: string): Promise<JobOrderEntity | null> {
@@ -69,11 +69,7 @@ export class PrintOpsService {
         relations: ['orderType', 'customer', 'assignedToEmployee', 'workflowTemplate'],
       });
     }
-    return (
-      fallbackOrders.find(
-        (o) => o.id === identifier || o.orderNumber === identifier || o.trackingCode === identifier
-      ) || null
-    );
+    throw new Error('Database connection is unavailable');
   }
 
   async createOrder(data: Partial<JobOrderEntity>, user?: AuthUser): Promise<JobOrderEntity> {

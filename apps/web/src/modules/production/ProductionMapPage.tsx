@@ -12,13 +12,6 @@ import { getDueTiming } from '../../utils/dueTiming';
 import { toNepaliDigits } from '../../locales/i18n';
 
 const priorityRank: Record<string, number> = { urgent: 0, rush: 1, standard: 2 };
-const defaultDepartments: Department[] = [
-  { id: 'design', code: 'design', nameNepali: 'डिजाइन', iconKey: '', color: '#dbeafe', sortOrder: 1, isActive: true },
-  { id: 'print', code: 'print', nameNepali: 'प्रेस', iconKey: '', color: '#dcfce7', sortOrder: 2, isActive: true },
-  { id: 'post-print', code: 'post_print', nameNepali: 'फिनिसिङ', iconKey: '', color: '#fef3c7', sortOrder: 3, isActive: true },
-  { id: 'delivery', code: 'delivery', nameNepali: 'डेलिभरी', iconKey: '', color: '#fce7f3', sortOrder: 4, isActive: true },
-];
-
 const orderSort = (a: JobOrder, b: JobOrder) => {
   const deadline = Date.parse(a.deliveryDate || '9999-12-31') - Date.parse(b.deliveryDate || '9999-12-31');
   if (deadline) return deadline;
@@ -30,9 +23,9 @@ export function ProductionMapPage() {
   const { user } = useAuth();
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<JobOrder | null>(null);
-  const { data: orders = [], isLoading, refetch } = useQuery({ queryKey: ['orders'], queryFn: api.getOrders });
-  const { data: storedDepartments = [] } = useQuery({ queryKey: ['departments'], queryFn: api.getDepartments });
-  const departments = (storedDepartments.length ? storedDepartments : defaultDepartments).filter(item => item.isActive).sort((a, b) => a.sortOrder - b.sortOrder);
+  const { data: orders = [], isLoading, isError: ordersError, error: ordersQueryError, refetch } = useQuery({ queryKey: ['orders'], queryFn: api.getOrders });
+  const { data: storedDepartments = [], isError: departmentsError, error: departmentsQueryError } = useQuery({ queryKey: ['departments'], queryFn: api.getDepartments });
+  const departments = storedDepartments.filter(item => item.isActive).sort((a, b) => a.sortOrder - b.sortOrder);
   const refresh = () => { queryClient.invalidateQueries({ queryKey: ['orders'] }); queryClient.invalidateQueries({ queryKey: ['order'] }); };
   const takeTask = useMutation({ mutationFn: api.takeOrderOwnership, onSuccess: (order) => { refresh(); setSelected(order); } });
   const dropTask = useMutation({ mutationFn: api.dropOrderOwnership, onSuccess: (order) => { refresh(); setSelected(order); } });
@@ -41,6 +34,8 @@ export function ProductionMapPage() {
   const visibleOrders = useMemo(() => orders.filter(order => order.stage !== 'सम्पन्न' && `${order.orderNumber} ${order.jobTitle} ${order.customerName}`.toLowerCase().includes(search.toLowerCase())), [orders, search]);
   const ordersFor = (department: Department) => visibleOrders.filter(order => order.currentDepartmentCode === department.code).sort(orderSort);
   const nextDepartment = selected ? departments[departments.findIndex(item => item.code === selected.currentDepartmentCode) + 1] : undefined;
+
+  if (ordersError || departmentsError) return <div className="border border-rose-200 bg-rose-50 p-4 text-sm text-rose-900"><strong>उत्पादन डाटा लोड हुन सकेन।</strong><p className="mt-1 text-xs">{(ordersQueryError || departmentsQueryError)?.message || 'डाटाबेस जडान जाँच्नुहोस्।'}</p><Button className="mt-3" size="sm" variant="outline" onClick={() => refetch()}>पुन: प्रयास गर्नुहोस्</Button></div>;
 
   return <div className="space-y-4">
     <PageHeader title="उत्पादन बोर्ड" subtitle="विभाग क्रम, प्राथमिकता र डेलिभरी मितिअनुसार काम" action={<Button variant="outline" size="sm" onClick={() => refetch()}>ताजा गर्नुहोस्</Button>} />

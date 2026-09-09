@@ -782,7 +782,7 @@ export class SettingsService {
       const repo = AppDataSource.getRepository(DepartmentEntity);
       return repo.find({ where: { isActive: true }, order: { sortOrder: 'ASC' } });
     }
-    return this.inMemoryDepartments.filter(department => department.isActive);
+    throw new Error('Database connection is unavailable');
   }
 
   async createDepartment(data: Partial<DepartmentEntity>): Promise<DepartmentEntity> {
