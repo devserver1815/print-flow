@@ -81,6 +81,8 @@ export interface Employee {
   roleId?: string;
   joiningDate?: string;
   isActive: boolean;
+  /** Write-only when creating or resetting an employee login. */
+  password?: string;
 }
 
 export interface Customer {

@@ -51,16 +51,8 @@ export async function authContextMiddleware(
         };
         req.user = user;
         return next();
-      } catch (e) {
-        // Fallback to minimal verified token
-        const user: AuthUser = {
-          id: verified.id,
-          role: verified.role as UserRole,
-          name: `प्रयोगकर्ता (${verified.role})`,
-          departmentCode: verified.role,
-        };
-        req.user = user;
-        return next();
+      } catch {
+        return sendError(res, 'Authenticated account is unavailable', 401);
       }
     }
   }
@@ -88,10 +80,6 @@ export function requireRole(allowedRoles: UserRole[]) {
       return sendError(res, 'प्रमाणीकरण आवश्यक छ (Authentication required)', 401);
     }
 
-    if (user.role === 'admin') {
-      return next(); // Admin has universal access
-    }
-
     if (!allowedRoles.includes(user.role)) {
       return sendError(
         res,
@@ -112,10 +100,6 @@ export function requirePermission(permKey: string) {
     const user = req.user;
     if (!user) {
       return sendError(res, 'प्रमाणीकरण आवश्यक छ (Authentication required)', 401);
-    }
-
-    if (user.role === 'admin') {
-      return next(); // Admin has universal access
     }
 
     const permissions = user.permissions || (await authService.getPermissionsForRole(user.role));
@@ -139,10 +123,6 @@ export function requireStepOperator(targetDepartmentRole: string) {
     const user = req.user;
     if (!user) {
       return sendError(res, 'प्रमाणीकरण आवश्यक छ (Authentication required)', 401);
-    }
-
-    if (user.role === 'admin') {
-      return next();
     }
 
     if (user.role !== targetDepartmentRole) {

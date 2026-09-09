@@ -74,7 +74,7 @@ export const LoginPage: React.FC = () => {
                   required
                   value={identifier}
                   onChange={(e) => setIdentifier(e.target.value)}
-                  placeholder="उदा. admin वा ९८४१०००००१"
+                  placeholder="प्रयोगकर्ता नाम वा इमेल"
                   className="w-full pl-10 pr-4 py-2.5 text-xs sm:text-sm rounded-none bg-slate-50/70 border border-slate-200/90 text-slate-900 font-semibold placeholder:text-slate-400 placeholder:font-normal hover:bg-slate-50 hover:border-slate-300 focus:outline-none focus:bg-white focus:ring-2 focus:ring-teal-600/15 focus:border-teal-600 shadow-xs transition-all"
                 />
               </div>
@@ -92,53 +92,12 @@ export const LoginPage: React.FC = () => {
                   type="password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="पासवर्ड (डिफल्ट: printflow123)"
+                  placeholder="पासवर्ड"
                   className="w-full pl-10 pr-4 py-2.5 text-xs sm:text-sm rounded-none bg-slate-50/70 border border-slate-200/90 text-slate-900 font-semibold placeholder:text-slate-400 placeholder:font-normal hover:bg-slate-50 hover:border-slate-300 focus:outline-none focus:bg-white focus:ring-2 focus:ring-teal-600/15 focus:border-teal-600 shadow-xs transition-all"
                 />
               </div>
             </div>
 
-            {/* Quick Demo Credentials Box inside container */}
-            <div className="bg-slate-50/90 border border-slate-200/90 rounded-none p-3 space-y-2">
-              <div className="flex items-center justify-between text-[11px] font-semibold text-slate-600">
-                <span className="flex items-center gap-1.5 text-slate-700">
-                  🔑 द्रुत लगइन (Quick Access):
-                </span>
-                <span className="font-mono text-[10px] text-teal-700 bg-teal-50 px-2 py-0.5 rounded-none border border-teal-200">
-                  पासवर्ड: printflow123
-                </span>
-              </div>
-              <div className="flex flex-wrap gap-1.5 pt-0.5">
-                <button
-                  type="button"
-                  onClick={() => { setIdentifier('admin'); setPassword('printflow123'); }}
-                  className="px-2.5 py-1 rounded-none bg-white border border-slate-200 text-slate-700 hover:border-teal-500 hover:text-teal-700 font-medium text-[11px] transition-colors shadow-2xs cursor-pointer"
-                >
-                  प्रशासक (admin)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => { setIdentifier('९८४१०००००१'); setPassword('printflow123'); }}
-                  className="px-2.5 py-1 rounded-none bg-white border border-slate-200 text-slate-700 hover:border-teal-500 hover:text-teal-700 font-medium text-[11px] transition-colors shadow-2xs cursor-pointer"
-                >
-                  फोन (९८४१०००००१)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => { setIdentifier('deepak'); setPassword('printflow123'); }}
-                  className="px-2.5 py-1 rounded-none bg-white border border-slate-200 text-slate-700 hover:border-teal-500 hover:text-teal-700 font-medium text-[11px] transition-colors shadow-2xs cursor-pointer"
-                >
-                  डिजाइनर (deepak)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => { setIdentifier('ramesh'); setPassword('printflow123'); }}
-                  className="px-2.5 py-1 rounded-none bg-white border border-slate-200 text-slate-700 hover:border-teal-500 hover:text-teal-700 font-medium text-[11px] transition-colors shadow-2xs cursor-pointer"
-                >
-                  अपरेटर (ramesh)
-                </button>
-              </div>
-            </div>
 
             <Button
               type="submit"
@@ -159,13 +118,6 @@ export const LoginPage: React.FC = () => {
               )}
             </Button>
           </form>
-
-          {/* Footer info inside card */}
-          <div className="pt-2 border-t border-slate-100">
-            <p className="text-center text-[11px] text-slate-400 font-medium">
-              प्रिन्टफ्लो इन्टरप्राइज • सुरक्षित भूमिका-आधारित पहुँच (RBAC) नियन्त्रित
-            </p>
-          </div>
         </Card>
       </div>
     </div>

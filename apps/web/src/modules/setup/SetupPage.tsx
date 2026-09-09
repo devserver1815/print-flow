@@ -444,6 +444,7 @@ export const SetupPage: React.FC<{ section?: 'items' | 'staff' | 'permissions'; 
   const [staffDepartmentFilter, setStaffDepartmentFilter] = useState('all');
   const [staffForm, setStaffForm] = useState({
     username: '',
+    password: '',
     accountCode: '',
     nameNepali: '',
     phone: '',
@@ -477,6 +478,7 @@ export const SetupPage: React.FC<{ section?: 'items' | 'staff' | 'permissions'; 
       setIsStaffModalOpen(false);
       setStaffForm({
         username: '',
+        password: '',
     accountCode: '',
         nameNepali: '',
         phone: '',
@@ -492,9 +494,11 @@ export const SetupPage: React.FC<{ section?: 'items' | 'staff' | 'permissions'; 
   const handleCreateStaff = (e: React.FormEvent) => {
     e.preventDefault();
     if (!staffForm.nameNepali.trim()) return;
+    if (staffForm.password.length < 10) return;
     createStaffMutation.mutate({
       accountCode: staffForm.accountCode.trim() || null,
       username: staffForm.username.trim().toLowerCase() || undefined,
+      password: staffForm.password,
       nameNepali: staffForm.nameNepali.trim(),
       phone: staffForm.phone.trim(),
       email: staffForm.email.trim() || undefined,
@@ -1370,6 +1374,17 @@ export const SetupPage: React.FC<{ section?: 'items' | 'staff' | 'permissions'; 
                 value={itemForm.sku}
                 onChange={(e) => setItemForm({ ...itemForm, sku: e.target.value })}
                 placeholder={t.setup.items.skuPlaceholder}
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">पासवर्ड *</label>
+              <Input
+                required
+                type="password"
+                minLength={10}
+                value={staffForm.password}
+                onChange={(e) => setStaffForm({ ...staffForm, password: e.target.value })}
+                placeholder="कम्तीमा १० अक्षर"
               />
             </div>
             <div>

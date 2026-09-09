@@ -12,13 +12,17 @@ import { ILike } from 'typeorm';
 
 import { RoleEntity } from './role.entity';
 import { ModulePermissionEntity } from './module-permission.entity';
-import { APP_MODULES, DEFAULT_ROLES, DEFAULT_ROLE_PERMISSIONS } from '../../config/app_modules';
+import { APP_MODULES } from '../../config/app_modules';
+import { AuthService } from '../auth/auth.service';
 
 const normalizeDepartmentColor = (color?: string) =>
   /^#[0-9a-fA-F]{6}$/.test(color || '') ? color! : '#0d9488';
+type EmployeeWriteData = Partial<EmployeeEntity> & { password?: string };
 
 export class SettingsService {
+  // Empty compatibility collection; production paths require PostgreSQL.
   private inMemoryDepartments: DepartmentEntity[] = [];
+  /* Removed fixture-only in-memory employees, roles, departments, and permissions.
   private inMemoryRoles: RoleEntity[] = DEFAULT_ROLES.map((role, index) => Object.assign(new RoleEntity(), {
     id: `role-${role.code}`, code: role.code, nameNepali: role.nameNepali, nameEnglish: role.nameEnglish,
     department: role.department, description: role.description, sortOrder: role.sortOrder || index, isActive: true,
@@ -96,6 +100,7 @@ export class SettingsService {
     },
   ];
 
+  */
   // -------------------------------------------------------------
   // Role-Based Permissions Management (Admin Configurable)
   // -------------------------------------------------------------
@@ -110,16 +115,15 @@ export class SettingsService {
       }))
     );
 
-    let dbRoles: RoleEntity[] = [];
-
-    if (isDatabaseConnected) {
-      try {
+    if (!isDatabaseConnected) throw new Error('Database connection is unavailable');
+    try {
+        let dbRoles: RoleEntity[] = [];
         const roleRepo = AppDataSource.getRepository(RoleEntity);
         const permRepo = AppDataSource.getRepository(ModulePermissionEntity);
 
         dbRoles = await roleRepo.find({ order: { sortOrder: 'ASC' } });
 
-        // Seed roles if not present in table
+        /* Fixture-role seeding is intentionally disabled.
         if (dbRoles.length === 0) {
           for (const defRole of DEFAULT_ROLES) {
             await roleRepo.save(
@@ -135,11 +139,11 @@ export class SettingsService {
             );
           }
           dbRoles = await roleRepo.find({ order: { sortOrder: 'ASC' } });
-        }
+        } */
 
         const roles = await Promise.all(
           dbRoles.map(async (r) => {
-            if (r.code === 'admin') {
+            if (false) {
               return {
                 id: r.id,
                 key: r.code,
@@ -182,10 +186,7 @@ export class SettingsService {
             } catch {}
 
             // Fallback to default
-            const fallback =
-              this.inMemoryRolePermissions[r.code] ||
-              (DEFAULT_ROLE_PERMISSIONS as Record<string, string[]>)[r.code] ||
-              [];
+            const fallback: string[] = [];
 
             return {
               id: r.id,
@@ -203,11 +204,10 @@ export class SettingsService {
           roles,
         };
       } catch (err: any) {
-        console.warn('Could not read roles/module_permission from DB:', err.message);
+        throw new Error(`Could not read roles/module_permission from DB: ${err.message}`);
       }
-    }
 
-    // In-Memory Fallback
+    /* In-memory fallback removed.
     const roles = DEFAULT_ROLES.map((r) => {
       if (r.code === 'admin') {
         return {
@@ -233,15 +233,15 @@ export class SettingsService {
       modules: APP_MODULES,
       permissionsList,
       roles,
-    };
+    }; */
   }
 
   async updateRolePermissions(role: string, permissions: string[]) {
+    if (!isDatabaseConnected) throw new Error('Database connection is unavailable');
     if (role === 'admin') {
       throw new Error('प्रशासक (Admin) का सबै अनुमतिहरू अपरिवर्तनीय हुन्छन्।');
     }
 
-    this.inMemoryRolePermissions[role] = permissions;
 
     if (isDatabaseConnected) {
       try {
@@ -249,6 +249,7 @@ export class SettingsService {
         const permRepo = AppDataSource.getRepository(ModulePermissionEntity);
 
         let roleRecord = await roleRepo.findOne({ where: { code: role } });
+        /* Fixture role creation is disabled.
         if (!roleRecord) {
           const defRole = DEFAULT_ROLES.find((r) => r.code === role);
           if (defRole) {
@@ -266,6 +267,8 @@ export class SettingsService {
           }
         }
 
+        } */
+        if (!roleRecord) throw new Error('Role not found');
         if (roleRecord) {
           // Upsert module permissions for each permission defined in app_modules
           for (const mod of APP_MODULES) {
@@ -321,16 +324,7 @@ export class SettingsService {
   }
 
   async resetRolePermissions() {
-    this.inMemoryRolePermissions = { ...DEFAULT_ROLE_PERMISSIONS };
-
-    if (isDatabaseConnected) {
-      for (const [role, perms] of Object.entries(DEFAULT_ROLE_PERMISSIONS) as [string, string[]][]) {
-        if (role === 'admin') continue;
-        await this.updateRolePermissions(role, perms);
-      }
-    }
-
-    return { reset: true };
+    throw new Error('Default permissions are not available. Configure saved role permissions manually.');
   }
 
   // -------------------------------------------------------------
@@ -575,14 +569,15 @@ export class SettingsService {
         order: { employeeCode: 'ASC' },
       });
     }
-    return this.inMemoryEmployees as EmployeeEntity[];
+    throw new Error('Database connection is unavailable');
   }
 
-  async createEmployee(data: Partial<EmployeeEntity>): Promise<EmployeeEntity> {
+  async createEmployee(data: EmployeeWriteData): Promise<EmployeeEntity> {
     if (data.accountCode != null && (typeof data.accountCode !== 'string' || data.accountCode.trim().length > 100)) throw new Error('Invalid account code');
     const code = `EMP-${Math.floor(100 + Math.random() * 900)}`;
 
     if (isDatabaseConnected) {
+      if (!data.password || data.password.length < 10) throw new Error('Password must contain at least 10 characters');
       const repo = AppDataSource.getRepository(EmployeeEntity);
       let roleCode = data.role || 'user';
       if (data.roleId) {
@@ -594,6 +589,7 @@ export class SettingsService {
 
       const newEmp = repo.create({
         employeeCode: code,
+        passwordHash: new AuthService().hashPassword(data.password),
       accountCode: data.accountCode?.trim() || null,
         username,
         nameNepali: data.nameNepali || 'नयाँ कर्मचारी',
@@ -611,7 +607,8 @@ export class SettingsService {
       return repo.findOne({ where: { id: saved.id }, relations: ['department', 'roleRecord'] }) as Promise<EmployeeEntity>;
     }
 
-    const username = data.username?.trim().toLowerCase() || (data.email ? data.email.split('@')[0].toLowerCase() : `emp_${Date.now().toString(36)}`);
+    throw new Error('Database connection is unavailable');
+    /* const username = data.username?.trim().toLowerCase() || (data.email ? data.email.split('@')[0].toLowerCase() : `emp_${Date.now().toString(36)}`);
     const fallbackRole = data.roleId ? this.inMemoryRoles.find(role => role.id === data.roleId) : undefined;
     if (data.roleId && !fallbackRole) throw new Error('भूमिका फेला परेन');
     const newEmp: any = {
@@ -630,10 +627,10 @@ export class SettingsService {
       isActive: true,
     };
     this.inMemoryEmployees.push(newEmp);
-    return newEmp;
+    return newEmp; */
   }
 
-  async updateEmployee(id: string, data: Partial<EmployeeEntity>): Promise<EmployeeEntity> {
+  async updateEmployee(id: string, data: EmployeeWriteData): Promise<EmployeeEntity> {
     if (data.accountCode !== undefined) {
       if (data.accountCode !== null && (typeof data.accountCode !== 'string' || data.accountCode.trim().length > 100)) throw new Error('Invalid account code');
       data.accountCode = data.accountCode?.trim() || null;
@@ -658,15 +655,18 @@ export class SettingsService {
       if (data.designationNepali !== undefined) emp.designationNepali = data.designationNepali;
       if (data.role !== undefined) emp.role = data.role;
       if (data.isActive !== undefined) emp.isActive = data.isActive;
+      if (data.password !== undefined) emp.passwordHash = new AuthService().hashPassword(data.password);
 
       await repo.save(emp);
       return repo.findOne({ where: { id }, relations: ['department'] }) as Promise<EmployeeEntity>;
     }
 
-    const emp = this.inMemoryEmployees.find((e) => e.id === id);
+    throw new Error('Database connection is unavailable');
+
+    /* const emp = this.inMemoryEmployees.find((e) => e.id === id);
     if (!emp) throw new Error('कर्मचारी फेला परेन');
     Object.assign(emp, data);
-    return emp;
+    return emp; */
   }
 
   // -------------------------------------------------------------
@@ -837,18 +837,20 @@ export class SettingsService {
   }
 
   async getRoles(): Promise<RoleEntity[]> {
-    if (!isDatabaseConnected) return this.inMemoryRoles.filter(role => role.isActive);
+    if (!isDatabaseConnected) throw new Error('Database connection is unavailable');
     return AppDataSource.getRepository(RoleEntity).find({ where: { isActive: true }, relations: ['departmentRecord'], order: { sortOrder: 'ASC', nameNepali: 'ASC' } });
   }
 
   async createRole(data: Partial<RoleEntity>): Promise<RoleEntity> {
     if (!isDatabaseConnected) {
+      throw new Error('Database connection is unavailable');
+      /*
       const code = data.code?.trim().toLowerCase().replace(/[^a-z0-9_]/g, '_');
       if (!code || !data.nameNepali?.trim() || !data.nameEnglish?.trim()) throw new Error('भूमिका कोड र दुवै नाम आवश्यक छन्');
       if (this.inMemoryRoles.some(role => role.code === code)) throw new Error('भूमिका कोड पहिले नै प्रयोग भएको छ');
       const role = Object.assign(new RoleEntity(), { ...data, id: `role-${Date.now()}`, code, nameNepali: data.nameNepali.trim(), nameEnglish: data.nameEnglish.trim(), department: data.department || 'सामान्य', departmentId: data.departmentId || null, sortOrder: this.inMemoryRoles.length, isActive: true });
       this.inMemoryRoles.push(role);
-      return role;
+      return role; */
     }
     const code = data.code?.trim().toLowerCase().replace(/[^a-z0-9_]/g, '_');
     if (!code || !data.nameNepali?.trim() || !data.nameEnglish?.trim()) throw new Error('भूमिका कोड र दुवै नाम आवश्यक छन्');
@@ -876,9 +878,10 @@ export class SettingsService {
       if (!role) throw new Error('भूमिका फेला परेन');
       return repo.save(normalize(role));
     }
-    const role = this.inMemoryRoles.find(item => item.id === id);
+    throw new Error('Database connection is unavailable');
+    /* const role = this.inMemoryRoles.find(item => item.id === id);
     if (!role) throw new Error('भूमिका फेला परेन');
-    return normalize(role);
+    return normalize(role); */
   }
 
   async deleteRole(id: string): Promise<void> {
@@ -890,9 +893,9 @@ export class SettingsService {
       await repo.save(role);
       return;
     }
-    const role = this.inMemoryRoles.find(item => item.id === id);
+    /* const role = this.inMemoryRoles.find(item => item.id === id);
     if (!role) throw new Error('भूमिका फेला परेन');
-    role.isActive = false;
+    role.isActive = false; */
   }
 
   async getOrderTypes(): Promise<OrderTypeEntity[]> {

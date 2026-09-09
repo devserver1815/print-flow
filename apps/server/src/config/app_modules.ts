@@ -183,6 +183,7 @@ export const APP_MODULES: AppModule[] = [
 
 export const ALL_SYSTEM_PERMISSIONS: AppPermission[] = APP_MODULES.flatMap((m) => m.permissions);
 
+/* Removed: roles and grants are tenant data stored in PostgreSQL.
 export const DEFAULT_ROLE_MODULE_PERMISSIONS: Record<string, string[]> = {
   admin: ALL_SYSTEM_PERMISSIONS.map((p) => p.key),
   design: [
@@ -278,4 +279,4 @@ export const DEFAULT_ROLES = [
     description: 'बिलिङ, भ्याट, भुक्तानी संकलन र दोहोरो लेखा खाता व्यवस्थापन',
     sortOrder: 60,
   },
-];
+]; */

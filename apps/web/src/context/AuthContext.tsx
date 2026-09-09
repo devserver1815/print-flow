@@ -90,13 +90,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const hasPermission = (permKey: string): boolean => {
     if (!user) return false;
-    if (user.role === 'admin') return true; // Admin has universal bypass
     return user.permissions?.includes(permKey) || false;
   };
 
   const hasAnyPermission = (permKeys: string[]): boolean => {
     if (!user) return false;
-    if (user.role === 'admin') return true;
     return permKeys.some((k) => user.permissions?.includes(k));
   };
 

@@ -1,8 +1,24 @@
 import dotenv from 'dotenv';
 import path from 'path';
 
-// Load .env from apps/server
-dotenv.config({ path: path.resolve(__dirname, '../../.env') });
+// Development runs from apps/server; cPanel runs the compiled application from
+// the release root. Load either location, but never replace a non-empty value
+// configured by the hosting environment.
+const envFiles = [
+  path.resolve(process.cwd(), '.env'),
+  path.resolve(__dirname, '../../.env'),
+];
+for (const envFile of envFiles) {
+  const parsed = dotenv.config({ path: envFile }).parsed;
+  if (!parsed) continue;
+  for (const [key, value] of Object.entries(parsed)) {
+    if (!process.env[key]?.trim()) process.env[key] = value.trim();
+  }
+}
+
+// Hosting panels sometimes preserve a blank environment variable. Treat it as
+// absent so the configured .env value above can be used.
+if (process.env.JWT_SECRET) process.env.JWT_SECRET = process.env.JWT_SECRET.trim();
 
 export const env = {
   port: parseInt(process.env.PORT || '5050', 10),
@@ -16,7 +32,7 @@ export const env = {
     host: process.env.DB_HOST || 'localhost',
     port: parseInt(process.env.DB_PORT || '5432', 10),
     user: process.env.DB_USER || 'postgres',
-    password: process.env.DB_PASSWORD || 'postgres',
+    password: process.env.DB_PASSWORD || '',
     database: process.env.DB_NAME || 'printflow_db',
     ssl: process.env.DB_SSL === 'true',
     synchronize: process.env.DB_SYNCHRONIZE !== 'false',
