@@ -65,7 +65,7 @@ export class JobOrderEntity extends BaseEntity {
   @Column({ type: 'varchar', length: 50, default: 'standard' })
   priority: 'standard' | 'rush' | 'urgent';
 
-  @Column({ type: 'date', name: 'delivery_date', nullable: true })
+  @Column({ type: 'varchar', length: 50, name: 'delivery_date', nullable: true })
   deliveryDate?: string;
 
   @Column({ type: 'jsonb', name: 'production_items', nullable: true })
@@ -80,6 +80,13 @@ export class JobOrderEntity extends BaseEntity {
   @ManyToOne(() => EmployeeEntity, { nullable: true, onDelete: 'SET NULL' })
   @JoinColumn({ name: 'assigned_to_employee_id' })
   assignedToEmployee?: EmployeeEntity;
+
+  @Column({ type: 'jsonb', name: 'custom_workflow_stages', nullable: true })
+  customWorkflowStages?: Array<{
+    departmentCode: string;
+    departmentName: string;
+    sortOrder: number;
+  }>;
 
   @Column({ type: 'text', nullable: true })
   notes?: string;

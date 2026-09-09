@@ -10,7 +10,6 @@ import { WorkflowTemplateEntity, WorkflowTemplateStepEntity } from '../modules/s
 import { OrderTypeEntity } from '../modules/settings/order-type.entity';
 import { JobOrderEntity } from '../modules/print-ops/job-order.entity';
 import { OrderActivityEntity } from '../modules/print-ops/order-activity.entity';
-import { PaperStockEntity } from '../modules/print-ops/paper-stock.entity';
 import { AccountEntity } from '../modules/accounting/account.entity';
 import { InvoiceEntity } from '../modules/accounting/invoice.entity';
 import { JournalEntryEntity } from '../modules/accounting/journal-entry.entity';
@@ -42,7 +41,6 @@ export const dataSourceOptions: DataSourceOptions = {
     OrderTypeEntity,
     JobOrderEntity,
     OrderActivityEntity,
-    PaperStockEntity,
     AccountEntity,
     InvoiceEntity,
     JournalEntryEntity,

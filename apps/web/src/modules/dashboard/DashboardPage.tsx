@@ -121,9 +121,9 @@ export const DashboardPage: React.FC = () => {
       icon: Building2,
     },
     {
-      title: 'कागज स्टक थप',
-      desc: 'कागज मौज्दात प्रविष्टि',
-      to: '/inventory',
+      title: 'वस्तु तथा सामान',
+      desc: 'सामग्री तथा वस्तु सूची',
+      to: '/items',
       icon: Package,
     },
     {
@@ -131,12 +131,6 @@ export const DashboardPage: React.FC = () => {
       desc: '२x२ कानबान कार्यप्रवाह',
       to: '/production-map',
       icon: Kanban,
-    },
-    {
-      title: 'नयाँ बिलिङ / लेखा',
-      desc: '१३% भ्याट बीजक व्यवस्थापन',
-      to: '/accounting',
-      icon: FileSpreadsheet,
     },
   ];
 
@@ -179,7 +173,7 @@ export const DashboardPage: React.FC = () => {
       <aside className="min-w-0 space-y-5">
         <Card title={t.rearrangement.quick} subtitle={t.rearrangement.quickNote} className="border-amber-200 bg-amber-50/40">
           <nav className="space-y-2" aria-label={t.rearrangement.quick}>
-            {quickLinks.filter(item => hasPermission(({ '/orders/new': 'orders.create', '/employees': 'setup.manage', '/clients': 'customers.manage', '/inventory': 'inventory.manage', '/production-map': 'production.map', '/accounting': 'accounting.manage' } as Record<string, string>)[item.to])).map(item => <Link key={item.to} to={item.to} className="flex items-center gap-3 rounded-none border border-stone-200 bg-white p-3 text-sm font-bold hover:border-amber-400 hover:bg-amber-100 transition-colors"><item.icon size={18} className="shrink-0 text-amber-700" /><span className="flex-1">{item.title}</span><ArrowUpRight size={14} /></Link>)}
+            {quickLinks.filter(item => hasPermission(({ '/orders/new': 'orders.create', '/employees': 'setup.manage', '/clients': 'customers.manage', '/items': 'inventory.manage', '/production-map': 'production.map' } as Record<string, string>)[item.to])).map(item => <Link key={item.to} to={item.to} className="flex items-center gap-3 rounded-none border border-stone-200 bg-white p-3 text-sm font-bold hover:border-amber-400 hover:bg-amber-100 transition-colors"><item.icon size={18} className="shrink-0 text-amber-700" /><span className="flex-1">{item.title}</span><ArrowUpRight size={14} /></Link>)}
           </nav>
         </Card>
         <DeadlineOrders orders={orders} loading={loadingOrders} />

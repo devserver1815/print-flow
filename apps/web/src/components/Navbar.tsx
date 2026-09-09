@@ -1,11 +1,19 @@
 import React, { useState } from 'react';
-import { Bell, Search, Activity, ChevronDown, LogOut, User, ShieldCheck } from 'lucide-react';
+import { useMutation } from '@tanstack/react-query';
+import { Bell, Search, Activity, LogOut, User, ShieldCheck, Settings as SettingsIcon } from 'lucide-react';
 import { t } from '../locales/i18n';
 import { useAuth } from '../context/AuthContext';
+import { Modal } from './Modal';
+import { Input } from './Input';
+import { Button } from './Button';
+import { api } from '../services/api';
 
 export const Navbar: React.FC = () => {
   const { user, logout } = useAuth();
   const [showProfileMenu, setShowProfileMenu] = useState(false);
+  const [showPasswordSettings, setShowPasswordSettings] = useState(false);
+  const [passwordForm, setPasswordForm] = useState({ currentPassword: '', newPassword: '' });
+  const passwordMutation = useMutation({ mutationFn: () => api.changePassword(passwordForm.currentPassword, passwordForm.newPassword), onSuccess: () => { setPasswordForm({ currentPassword: '', newPassword: '' }); setShowPasswordSettings(false); } });
 
   const roleLabels: Record<string, { label: string; dept: string; tone: string }> = {
     admin: { label: 'प्रशासक (Admin)', dept: 'सम्पूर्ण प्रणाली नियन्त्रण', tone: 'bg-slate-800 text-white' },
@@ -16,8 +24,8 @@ export const Navbar: React.FC = () => {
     accounting: { label: 'लेखापाल (Accountant)', dept: 'बिलिङ तथा वित्तीय शाखा', tone: 'bg-sky-700 text-white' },
   };
 
-  const userRole = user?.role || 'admin';
-  const roleInfo = roleLabels[userRole] || roleLabels.admin;
+  const userRole = user?.role || '';
+  const roleInfo = roleLabels[userRole] || { label: userRole, dept: user?.department?.nameNepali || '', tone: 'bg-stone-800 text-white' };
 
   return (
     <header className="h-16 bg-white border-b border-stone-200 px-6 flex items-center justify-between sticky top-0 z-20 shadow-xs">
@@ -52,21 +60,14 @@ export const Navbar: React.FC = () => {
         </button>
 
         {/* Authenticated User Menu (No simulation dropdown) */}
-        <div className="relative pl-3 border-l border-stone-200">
+        <div className="relative pl-3 border-l border-stone-200 flex items-center">
           <button
+            type="button"
             onClick={() => setShowProfileMenu(!showProfileMenu)}
-            className="flex items-center gap-2.5 p-1.5 rounded-none hover:bg-stone-100 transition-all border border-stone-200 shadow-xs group"
+            className="w-8 h-8 rounded-full bg-stone-900 text-white flex items-center justify-center font-bold text-xs shadow-xs ring-2 ring-stone-200 hover:ring-stone-400 focus:outline-none transition-all overflow-hidden shrink-0 cursor-pointer"
+            title={user?.nameNepali || 'प्रयोगकर्ता प्रोफाइल'}
           >
-            <div className="w-8 h-8 rounded-none bg-stone-900 text-white flex items-center justify-center font-bold text-xs">
-              {user?.nameNepali ? user.nameNepali.charAt(0) : <User size={16} />}
-            </div>
-            <div className="text-left hidden md:block">
-              <p className="text-xs font-bold text-stone-900 leading-tight">
-                {user?.nameNepali || 'प्रशासक'}
-              </p>
-              <p className="text-[10px] text-stone-500 font-semibold">{roleInfo.label}</p>
-            </div>
-            <ChevronDown size={14} className="text-stone-400 ml-1 group-hover:text-stone-600 transition-colors" />
+            {user?.nameNepali ? user.nameNepali.charAt(0) : <User size={16} />}
           </button>
 
           {showProfileMenu && (
@@ -96,11 +97,23 @@ export const Navbar: React.FC = () => {
                 </div>
 
                 <button
+                  type="button"
+                  onClick={() => {
+                    setShowProfileMenu(false);
+                    setShowPasswordSettings(true);
+                  }}
+                  className="w-full text-left px-4 py-2.5 text-xs text-stone-700 hover:bg-stone-100 flex items-center gap-2.5 font-semibold transition-colors"
+                >
+                  <SettingsIcon className="w-4 h-4 text-stone-500" />
+                  <span>सेटिङ (पासवर्ड परिवर्तन)</span>
+                </button>
+
+                <button
                   onClick={() => {
                     setShowProfileMenu(false);
                     logout();
                   }}
-                  className="w-full text-left px-4 py-2.5 text-xs text-rose-600 hover:bg-rose-50 flex items-center gap-2 font-semibold transition-colors"
+                  className="w-full text-left px-4 py-2.5 text-xs text-rose-600 hover:bg-rose-50 flex items-center gap-2.5 font-semibold transition-colors border-t border-stone-100"
                 >
                   <LogOut className="w-4 h-4 text-rose-500" />
                   <span>प्रणालीबाट बाहिरिनुहोस् (लगआउट)</span>
@@ -110,6 +123,22 @@ export const Navbar: React.FC = () => {
           )}
         </div>
       </div>
+      <Modal isOpen={showPasswordSettings} onClose={() => setShowPasswordSettings(false)} title="सेटिङ — पासवर्ड परिवर्तन">
+        <form className="space-y-3.5" onSubmit={(event) => { event.preventDefault(); passwordMutation.mutate(); }}>
+          <p className="text-xs text-stone-600">
+            तपाईंको खाता सुरक्षित राख्न हालको पासवर्ड प्रविष्ट गरी नयाँ पासवर्ड तय गर्नुहोस्।
+          </p>
+          <Input type="password" required label="हालको पासवर्ड" value={passwordForm.currentPassword} onChange={(event) => setPasswordForm({ ...passwordForm, currentPassword: event.target.value })} placeholder="हालको पासवर्ड राख्नुहोस्" />
+          <Input type="password" required minLength={10} label="नयाँ पासवर्ड (कम्तीमा १० अक्षर)" value={passwordForm.newPassword} onChange={(event) => setPasswordForm({ ...passwordForm, newPassword: event.target.value })} placeholder="कम्तीमा १० अक्षर" />
+          {passwordMutation.isError && <p className="text-xs text-rose-600 font-medium">{(passwordMutation.error as any)?.message || 'पासवर्ड परिवर्तन गर्न सकिएन'}</p>}
+          <div className="flex justify-end gap-2.5 pt-2">
+            <Button type="button" variant="outline" onClick={() => setShowPasswordSettings(false)}>रद्द गर्नुहोस्</Button>
+            <Button type="submit" variant="primary" disabled={passwordMutation.isPending}>
+              {passwordMutation.isPending ? 'सुरक्षित गर्दै...' : 'सुरक्षित गर्नुहोस्'}
+            </Button>
+          </div>
+        </form>
+      </Modal>
     </header>
   );
 };

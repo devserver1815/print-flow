@@ -1,5 +1,5 @@
 import React from 'react';
-import { NavLink } from 'react-router-dom';
+import { NavLink, useLocation } from 'react-router-dom';
 import {
   LayoutDashboard,
   Kanban,
@@ -8,13 +8,18 @@ import {
   CalendarClock,
   Archive,
   Package,
-  FileSpreadsheet,
+  Scissors,
+  Ruler,
   Building2,
   Settings,
   Printer,
   Users,
   ShieldCheck,
   Network,
+  PanelLeftClose,
+  PanelLeftOpen,
+  FileText,
+  GitFork,
 } from 'lucide-react';
 import { t } from '../locales/i18n';
 import { useAuth } from '../context/AuthContext';
@@ -34,6 +39,15 @@ interface NavSection {
 
 export const Sidebar: React.FC = () => {
   const { hasPermission } = useAuth();
+  const location = useLocation();
+  const [collapsed, setCollapsed] = React.useState(false);
+
+  const isItemActive = (itemTo: string, routerActive: boolean) => {
+    if (itemTo === '/orders' && location.pathname.startsWith('/orders/new')) {
+      return false;
+    }
+    return routerActive;
+  };
 
   const navSections: NavSection[] = [
     {
@@ -56,24 +70,32 @@ export const Sidebar: React.FC = () => {
       title: 'सञ्चालन तथा व्यवस्थापन',
       items: [
         { to: '/clients', label: t.nav.clients, icon: Building2, permission: 'customers.manage' },
-        { to: '/inventory', label: t.rearrangement.inventory, icon: Package, permission: 'inventory.manage' },
-        { to: '/accounting', label: t.nav.accounting, icon: FileSpreadsheet, permission: 'accounting.manage' },
         { to: '/employees', label: t.setup.tabs.staff, icon: Users, permission: 'setup.manage' },
         { to: '/organization', label: 'विभाग तथा भूमिका', icon: Network, permission: 'setup.manage' },
         { to: '/permissions', label: t.rearrangement.permissions, icon: ShieldCheck, permission: 'setup.manage' },
-        { to: '/setup', label: t.nav.setup, icon: Settings, permission: 'setup.manage' },
+      ],
+    },
+    {
+      title: 'सेटअप तथा मास्टर डाटा',
+      items: [
+        { to: '/items', label: t.setup.tabs.items, icon: Package, permission: 'inventory.manage' },
+        { to: '/setup/finishing', label: t.setup.tabs.finishing, icon: Scissors, permission: 'setup.manage' },
+        { to: '/setup/machines', label: t.setup.tabs.machines, icon: Printer, permission: 'setup.manage' },
+        { to: '/setup/units', label: t.setup.tabs.units, icon: Ruler, permission: 'setup.manage' },
+        { to: '/setup/page-sizes', label: 'कागज / पेज साइज', icon: FileText, permission: 'setup.manage' },
+        { to: '/setup/stages', label: 'कार्यप्रवाह चरण ढाँचा', icon: GitFork, permission: 'setup.manage' },
       ],
     },
   ];
 
   return (
-    <aside className="w-64 bg-[#fbfbf9] text-stone-900 flex flex-col shrink-0 h-screen sticky top-0 border-r border-stone-200 z-30 select-none font-sans">
+    <aside className={`${collapsed ? 'w-16' : 'w-72'} bg-[#fbfbf9] text-stone-900 flex flex-col shrink-0 h-screen sticky top-0 border-r border-stone-200 z-30 select-none font-sans transition-[width] duration-200`}>
       {/* Brand Header */}
-      <div className="h-16 flex items-center gap-3 px-4 border-b border-stone-200 bg-white shrink-0">
+      <div className={`h-16 flex items-center gap-3 ${collapsed ? 'justify-center px-2' : 'px-4'} border-b border-stone-200 bg-white shrink-0`}>
         <div className="w-9 h-9 rounded-none bg-stone-900 text-white flex items-center justify-center shadow-xs">
           <Printer size={18} />
         </div>
-        <div className="flex-1 min-w-0">
+        {!collapsed && <div className="flex-1 min-w-0">
           <div className="flex items-center gap-1.5">
             <h2 className="text-sm font-black tracking-tight text-stone-950 leading-none truncate">
               {t.app.name}
@@ -85,7 +107,10 @@ export const Sidebar: React.FC = () => {
           <p className="text-[10px] font-semibold text-stone-500 tracking-wider truncate mt-0.5">
             छापाखाना व्यवस्थापन प्रणाली
           </p>
-        </div>
+        </div>}
+        <button type="button" aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} onClick={() => setCollapsed(value => !value)} className="p-1.5 text-stone-500 hover:bg-stone-100 hover:text-stone-900">
+          {collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
+        </button>
       </div>
 
       {/* Navigation Sections */}
@@ -96,9 +121,9 @@ export const Sidebar: React.FC = () => {
 
           return (
             <div key={sIdx} className="space-y-1">
-              <div className="px-2.5 pt-1 pb-1 text-[9.5px] font-bold uppercase tracking-wider text-stone-500">
+              {!collapsed && <div className="px-2.5 pt-1 pb-1 text-xs font-bold uppercase tracking-wider text-stone-500">
                 {section.title}
-              </div>
+              </div>}
               <div className="space-y-0.5">
                 {visibleItems.map((item) => {
                   const Icon = item.icon;
@@ -107,33 +132,37 @@ export const Sidebar: React.FC = () => {
                       key={item.to}
                       to={item.to}
                       end={item.to === '/'}
-                      className={({ isActive }: { isActive: boolean }) =>
-                        `flex items-center justify-between px-2.5 py-2 rounded-none text-xs transition-all group ${
-                          isActive
+                      className={({ isActive }: { isActive: boolean }) => {
+                        const active = isItemActive(item.to, isActive);
+                        return `flex items-center justify-between ${collapsed ? 'justify-center px-2' : 'px-2.5'} py-2.5 rounded-none text-sm transition-all group ${
+                          active
                             ? 'bg-stone-900 text-white font-semibold shadow-xs'
                             : 'text-stone-600 hover:text-stone-950 hover:bg-stone-200/60 font-medium'
-                        }`
-                      }
+                        }`;
+                      }}
                     >
-                      {({ isActive }: { isActive: boolean }) => (
-                        <>
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <Icon
-                              size={16}
-                              className={`shrink-0 transition-colors ${
-                                isActive ? 'text-white' : 'text-stone-400 group-hover:text-stone-700'
-                              }`}
-                            />
-                            <span className="truncate">{item.label}</span>
-                          </div>
+                      {({ isActive }: { isActive: boolean }) => {
+                        const active = isItemActive(item.to, isActive);
+                        return (
+                          <>
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <Icon
+                                size={16}
+                                className={`shrink-0 transition-colors ${
+                                  active ? 'text-white' : 'text-stone-400 group-hover:text-stone-700'
+                                }`}
+                              />
+                              {!collapsed && <span className="truncate">{item.label}</span>}
+                            </div>
 
-                          {item.badge && !isActive && (
-                            <span className="text-[9px] px-1.5 py-0.2 rounded font-bold bg-teal-50 text-teal-700 border border-teal-200">
-                              {item.badge}
-                            </span>
-                          )}
-                        </>
-                      )}
+                            {item.badge && !active && !collapsed && (
+                              <span className="text-[9px] px-1.5 py-0.2 rounded font-bold bg-teal-50 text-teal-700 border border-teal-200">
+                                {item.badge}
+                              </span>
+                            )}
+                          </>
+                        );
+                      }}
                     </NavLink>
                   );
                 })}

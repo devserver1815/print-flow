@@ -1,18 +1,16 @@
 import React, { useState } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useNavigate, Link } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import {
   CalendarDays,
   CircleAlert,
   CalendarClock,
   ListFilter,
-  ArrowRight,
   Search,
   User,
   Clock,
 } from 'lucide-react';
-import { Link } from 'react-router-dom';
 import { PageHeader } from '../../components/PageHeader';
-import { Card } from '../../components/Card';
 import { Button } from '../../components/Button';
 import { Badge } from '../../components/Badge';
 import { Table, Column } from '../../components/Table';
@@ -22,21 +20,13 @@ import { t, toNepaliDigits } from '../../locales/i18n';
 import { getDueTiming, DueCategory } from '../../utils/dueTiming';
 
 export const DueOrdersPage: React.FC = () => {
-  const queryClient = useQueryClient();
+  const navigate = useNavigate();
   const [search, setSearch] = useState('');
   const [selectedFilter, setSelectedFilter] = useState<DueCategory | 'all'>('all');
 
   const { data: orders = [], isLoading } = useQuery({
     queryKey: ['orders'],
     queryFn: api.getOrders,
-  });
-
-  const updateStatusMutation = useMutation({
-    mutationFn: ({ id, stage }: { id: string; stage: string }) =>
-      api.updateOrderStatus(id, stage),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['orders'] });
-    },
   });
 
   // Only active (non-completed) orders
@@ -46,7 +36,7 @@ export const DueOrdersPage: React.FC = () => {
   const sortedOrders = [...activeOrders].sort((a, b) => {
     if (!a.deliveryDate) return 1;
     if (!b.deliveryDate) return -1;
-    return new Date(a.deliveryDate).getTime() - new Date(b.deliveryDate).getTime();
+    return a.deliveryDate.localeCompare(b.deliveryDate);
   });
 
   // Count summaries
@@ -69,23 +59,6 @@ export const DueOrdersPage: React.FC = () => {
       order.orderNumber.toLowerCase().includes(q);
     return matchesFilter && matchesSearch;
   });
-
-  const getNextStage = (current: string) => {
-    switch (current) {
-      case 'नयाँ':
-        return 'डिजाइन';
-      case 'डिजाइन':
-        return 'प्लेट';
-      case 'प्लेट':
-        return 'छपाई';
-      case 'छपाई':
-        return 'फिनिसिङ';
-      case 'फिनिसिङ':
-        return 'सम्पन्न';
-      default:
-        return null;
-    }
-  };
 
   const columns: Column<JobOrder>[] = [
     {
@@ -164,21 +137,19 @@ export const DueOrdersPage: React.FC = () => {
     },
     {
       header: t.common.action,
-      accessor: (row) => {
-        const next = getNextStage(row.stage);
-        return next ? (
+      accessor: (row) => (
+        <div onClick={(e) => e.stopPropagation()}>
           <Button
             variant="outline"
             size="sm"
-            className="text-xs border-stone-800 text-stone-900 hover:bg-stone-900 hover:text-white font-semibold transition-all"
-            disabled={updateStatusMutation.isPending}
-            onClick={() => updateStatusMutation.mutate({ id: row.id, stage: next })}
+            className="text-xs text-stone-700 border-stone-300 hover:bg-stone-100 font-semibold"
+            onClick={() => navigate(`/orders/${row.id}`)}
+            title="अर्डरको सम्पूर्ण विवरण हेर्नुहोस्"
           >
-            <span>{next}</span>
-            <ArrowRight className="w-3 h-3 ml-1" />
+            विवरण
           </Button>
-        ) : null;
-      },
+        </div>
+      ),
     },
   ];
 
@@ -296,17 +267,16 @@ export const DueOrdersPage: React.FC = () => {
         </button>
       </div>
 
-      {/* Main Table Card */}
-      <Card className="border border-stone-200">
-        <Table<JobOrder>
-          columns={columns}
-          data={filteredOrders}
-          keyExtractor={(row) => row.id}
-          loading={isLoading}
-          emptyMessage="यो फिल्टरमा कुनै पनि सक्रिय अर्डर फेला परेन।"
-          toolbar={<TableToolbar search={search} setSearch={setSearch} placeholder="अर्डर नं., काम वा ग्राहकबाट खोज्नुहोस्..." filters={<>{(['all', 'overdue', 'today', 'soon', 'scheduled'] as const).map(filter => <button key={filter} type="button" onClick={() => setSelectedFilter(filter)} className={`px-2 py-1 text-xs ${selectedFilter === filter ? 'bg-stone-900 text-white' : 'text-stone-600 hover:bg-stone-100'}`}>{filter === 'all' ? 'सबै' : filter === 'overdue' ? 'ढिला' : filter === 'today' ? 'आज' : filter === 'soon' ? 'नजिक' : 'तालिकाबद्ध'}</button>)}</>} count={<>देखाउँदै: <strong className="font-mono">{toNepaliDigits(filteredOrders.length)}</strong> वटा अर्डर</>} />}
-        />
-      </Card>
+      {/* Main Table */}
+      <Table<JobOrder>
+        columns={columns}
+        data={filteredOrders}
+        keyExtractor={(row) => row.id}
+        loading={isLoading}
+        onRowClick={(row) => navigate(`/orders/${row.id}`)}
+        emptyMessage="यो फिल्टरमा कुनै पनि सक्रिय अर्डर फेला परेन।"
+        toolbar={<TableToolbar search={search} setSearch={setSearch} placeholder="अर्डर नं., काम वा ग्राहकबाट खोज्नुहोस्..." filters={<>{(['all', 'overdue', 'today', 'soon', 'scheduled'] as const).map(filter => <button key={filter} type="button" onClick={() => setSelectedFilter(filter)} className={`px-2 py-1 text-xs ${selectedFilter === filter ? 'bg-stone-900 text-white' : 'text-stone-600 hover:bg-stone-100'}`}>{filter === 'all' ? 'सबै' : filter === 'overdue' ? 'ढिला' : filter === 'today' ? 'आज' : filter === 'soon' ? 'नजिक' : 'तालिकाबद्ध'}</button>)}</>} count={<>देखाउँदै: <strong className="font-mono">{toNepaliDigits(filteredOrders.length)}</strong> वटा अर्डर</>} />}
+      />
     </div>
   );
 };

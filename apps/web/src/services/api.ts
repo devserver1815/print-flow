@@ -142,12 +142,37 @@ export interface MeasurementUnit {
   isActive: boolean;
 }
 
+export interface WorkflowTemplateStep {
+  id?: string;
+  workflowTemplateId?: string;
+  departmentId: string;
+  department?: Department;
+  sortOrder: number;
+  requiredRole?: string;
+}
+
+export interface WorkflowTemplate {
+  id: string;
+  code: string;
+  nameNepali: string;
+  description?: string;
+  isActive: boolean;
+  isDefault: boolean;
+  steps: WorkflowTemplateStep[];
+}
+
 export interface JobOrder {
   id: string;
   orderNumber: string;
   trackingCode?: string;
   orderTypeId?: string;
   workflowTemplateId?: string;
+  workflowTemplate?: WorkflowTemplate;
+  customWorkflowStages?: Array<{
+    departmentCode: string;
+    departmentName: string;
+    sortOrder: number;
+  }>;
   customerId?: string;
   customer?: Customer;
   jobTitle: string;
@@ -195,16 +220,6 @@ export interface PublicOrderStatus {
   timeline: Array<{ stage: string; occurredAt: string }>;
 }
 
-export interface PaperStock {
-  id: string;
-  paperName: string;
-  gsm: number;
-  sheetSize: string;
-  reamsAvailable: number;
-  minThreshold: number;
-  ratePerReam: number;
-  status: 'पर्याप्त' | 'न्यून' | 'सकियो';
-}
 
 export interface Invoice {
   id: string;
@@ -291,6 +306,8 @@ export const api = {
       method: 'POST',
     });
   },
+  changePassword: (currentPassword: string, newPassword: string) =>
+    fetchJson<null>(`${BASE_URL}/auth/change-password`, { method: 'POST', body: JSON.stringify({ currentPassword, newPassword }) }),
 
   getRolePermissions: async (): Promise<RolePermissionsMatrix> => {
     return fetchJson<RolePermissionsMatrix>(`${BASE_URL}/settings/permissions`);
@@ -423,6 +440,10 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify(data),
     }),
+  deleteEmployee: (id: string) =>
+    fetchJson<any>(`${BASE_URL}/settings/employees/${id}`, {
+      method: 'DELETE',
+    }),
 
   // Setup: Measurement Units (मापन एकाइहरू)
   getUnits: () => fetchJson<MeasurementUnit[]>(`${BASE_URL}/settings/units`),
@@ -430,6 +451,23 @@ export const api = {
     fetchJson<MeasurementUnit>(`${BASE_URL}/settings/units`, {
       method: 'POST',
       body: JSON.stringify(data),
+    }),
+
+  // Setup: Workflow Stage Templates (कार्यप्रवाह चरण ढाँचाहरू)
+  getWorkflowTemplates: () => fetchJson<WorkflowTemplate[]>(`${BASE_URL}/settings/workflow-templates`),
+  createWorkflowTemplate: (data: Partial<WorkflowTemplate>) =>
+    fetchJson<WorkflowTemplate>(`${BASE_URL}/settings/workflow-templates`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  updateWorkflowTemplate: (id: string, data: Partial<WorkflowTemplate>) =>
+    fetchJson<WorkflowTemplate>(`${BASE_URL}/settings/workflow-templates/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    }),
+  deleteWorkflowTemplate: (id: string) =>
+    fetchJson<any>(`${BASE_URL}/settings/workflow-templates/${id}`, {
+      method: 'DELETE',
     }),
 
   // Orders
@@ -453,20 +491,14 @@ export const api = {
     }),
   takeOrderOwnership: (id: string) =>
     fetchJson<JobOrder>(`${BASE_URL}/print-ops/orders/${id}/ownership`, { method: 'PATCH' }),
+  assignOrder: (id: string, employeeId: string) =>
+    fetchJson<JobOrder>(`${BASE_URL}/print-ops/orders/${id}/assignment`, { method: 'PATCH', body: JSON.stringify({ employeeId }) }),
   dropOrderOwnership: (id: string) =>
     fetchJson<JobOrder>(`${BASE_URL}/print-ops/orders/${id}/ownership`, { method: 'DELETE' }),
   moveOrderToDepartment: (id: string, departmentCode: string) =>
     fetchJson<JobOrder>(`${BASE_URL}/print-ops/orders/${id}/department`, { method: 'PATCH', body: JSON.stringify({ departmentCode }) }),
   addOrderNote: (id: string, note: string) =>
     fetchJson<OrderActivity>(`${BASE_URL}/print-ops/orders/${id}/activities`, { method: 'POST', body: JSON.stringify({ note }) }),
-
-  // Inventory
-  getPaperStocks: () => fetchJson<PaperStock[]>(`${BASE_URL}/print-ops/inventory`),
-  createPaperStock: (data: Partial<PaperStock>) =>
-    fetchJson<PaperStock>(`${BASE_URL}/print-ops/inventory`, {
-      method: 'POST',
-      body: JSON.stringify(data),
-    }),
 
   // Accounting
   getInvoices: () => fetchJson<Invoice[]>(`${BASE_URL}/accounting/invoices`),

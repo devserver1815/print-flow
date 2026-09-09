@@ -1,3 +1,4 @@
+import { ADToBS } from 'bikram-sambat-js';
 import {
   PrintOrderFormData,
   PrintOrderSpecRow,
@@ -5,10 +6,15 @@ import {
   ProductOrderRow,
 } from './types';
 
-export const inputDate = (days = 0) => {
+export const inputDate = (days = 0): string => {
   const date = new Date();
   date.setDate(date.getDate() + days);
-  return date.toISOString().slice(0, 10);
+  const iso = date.toISOString().slice(0, 10);
+  try {
+    return ADToBS(iso);
+  } catch {
+    return iso;
+  }
 };
 
 /**
@@ -53,6 +59,7 @@ export const defaultPrintOrderFormData: PrintOrderFormData = {
   orderType: 'सामान्य छपाई',
   orderNature: 'कमर्सियल',
   workflow: 'डिजाइन → प्लेट → छपाई → फिनिसिङ',
+  workflowTemplateId: '',
   priority: 'standard',
   specialInstructions: '',
   specRows: defaultPrintOrderRows,
@@ -85,6 +92,8 @@ export const createInitialProductRows = (count = 5): ProductOrderRow[] => {
 
 export const defaultProductOrderFormData: ProductOrderFormData = {
   orderTitle: '',
+  jobTitle: '',
+  workflowTemplateId: '',
   orderDate: inputDate(0),
   dueDate: inputDate(3),
   deliveryAddress: '',

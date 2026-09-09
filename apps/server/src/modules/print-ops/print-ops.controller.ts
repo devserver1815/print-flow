@@ -85,27 +85,14 @@ export class PrintOpsController {
     catch (error: any) { return sendError(res, error.message || 'अर्को चरणमा पठाउन सकिएन', 400, error); }
   }
 
+  async assignOrder(req: Request, res: Response) {
+    try { return sendSuccess(res, await printOpsService.assignOrder(req.params.id, req.body.employeeId, req.user), 'अर्डर जिम्मेवारलाई तोकियो'); }
+    catch (error: any) { return sendError(res, error.message || 'अर्डर तोक्न सकिएन', 400, error); }
+  }
+
   async addOrderNote(req: Request, res: Response) {
     try { return sendSuccess(res, await printOpsService.addOrderNote(req.params.id, req.body.note, req.user), 'टिप्पणी सुरक्षित भयो', 201); }
     catch (error: any) { return sendError(res, error.message || 'टिप्पणी सुरक्षित गर्न सकिएन', 400, error); }
-  }
-
-  async getPaperStocks(req: Request, res: Response) {
-    try {
-      const stocks = await printOpsService.getAllPaperStocks();
-      return sendSuccess(res, stocks, 'कागज मौज्दात विवरण सफलतापूर्वक प्राप्त भयो');
-    } catch (error: any) {
-      return sendError(res, 'मौज्दात विवरण प्राप्त गर्न सकिएन', 500, error);
-    }
-  }
-
-  async createPaperStock(req: Request, res: Response) {
-    try {
-      const newStock = await printOpsService.createPaperStock(req.body);
-      return sendSuccess(res, newStock, 'कागज मौज्दात सफलतापूर्वक थपियो', 201);
-    } catch (error: any) {
-      return sendError(res, 'मौज्दात थप्न सकिएन', 400, error);
-    }
   }
 
   async getDraftedLists(req: Request, res: Response) {

@@ -8,9 +8,11 @@
     "build": "tsc",
     "start": "node dist/server.js",
     "typeorm": "typeorm-ts-node-commonjs",
-    "migrate": "npm run build && typeorm migration:run -d dist/database/data-source.js"
+    "migrate": "npm run build && typeorm migration:run -d dist/database/data-source.js",
+    "seed:nepali-dates": "tsx src/database/run-seed.ts"
   },
   "dependencies": {
+    "bikram-sambat-js": "^1.0.3",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",

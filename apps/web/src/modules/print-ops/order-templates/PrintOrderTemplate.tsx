@@ -5,6 +5,10 @@ import { QRCodeSVG } from 'qrcode.react';
 import { PrintOrderFormData, PrintOrderSpecRow } from './types';
 import { normalizeGsmToEnglishNumber, inputDate } from './defaults';
 import { toNepaliDigits } from '../../../locales/i18n';
+import { NepaliDatePickerInput } from '../../../components/NepaliDatePickerInput';
+import { FuzzySuggestionInput } from '../../../components/FuzzySuggestionInput';
+import { Customer, Employee, WorkflowTemplate, Department } from '../../../services/api';
+import { WorkflowStageSelector } from '../WorkflowStageSelector';
 
 interface PrintOrderTemplateProps {
   formData: PrintOrderFormData;
@@ -14,6 +18,11 @@ interface PrintOrderTemplateProps {
   orderTypes?: Array<{ id: string | number; nameNepali?: string; title?: string; code?: string }>;
   clientAndContactDisplay?: string;
   orderNumberPreview?: string;
+  customers?: Customer[];
+  employees?: Employee[];
+  pageSizes?: Array<{ id: string | number; title: string; slug?: string; uniqueIdentifier?: string; detail?: any }>;
+  workflowTemplates?: WorkflowTemplate[];
+  departments?: Department[];
 }
 
 const productionHeaders = [
@@ -30,6 +39,22 @@ const productionHeaders = [
   'कैफियत',
 ];
 
+const DEFAULT_PAGE_SIZES = [
+  'A4 (210 x 297 mm)',
+  'A3 (297 x 420 mm)',
+  'A5 (148 x 210 mm)',
+  'B4 (250 x 353 mm)',
+  'B5 (176 x 250 mm)',
+  '1/8 डेमी (1/8 Demmi)',
+  '1/4 डेमी (1/4 Demmi)',
+  '1/2 डेमी (1/2 Demmi)',
+  'फूल डेमी (Full Demmi)',
+  '12 x 18 in',
+  '13 x 19 in',
+  'लिगल (Legal)',
+  'लेटर (Letter)',
+];
+
 export const PrintOrderTemplate: React.FC<PrintOrderTemplateProps> = ({
   formData,
   setFormData,
@@ -38,6 +63,11 @@ export const PrintOrderTemplate: React.FC<PrintOrderTemplateProps> = ({
   orderTypes = [],
   clientAndContactDisplay = '',
   orderNumberPreview = 'JO-NEW',
+  customers,
+  employees,
+  pageSizes = [],
+  workflowTemplates = [],
+  departments = [],
 }) => {
   const updateField = <K extends keyof PrintOrderFormData>(key: K, value: PrintOrderFormData[K]) => {
     setFormData((prev) => ({ ...prev, [key]: value }));
@@ -91,7 +121,7 @@ export const PrintOrderTemplate: React.FC<PrintOrderTemplateProps> = ({
   };
 
   return (
-    <div className="order-sheet w-full bg-white shadow-sm border border-stone-900 rounded-none text-stone-950 font-sans text-xs leading-tight select-text">
+    <div className="order-sheet w-full bg-white shadow-sm border border-t-0 border-stone-900 rounded-none text-stone-950 font-sans text-xs leading-tight select-text">
       {/* --------------------------------------------------------------------- */}
       {/* TOP HEADER: Order Number, Client info, Title, Dates                   */}
       {/* --------------------------------------------------------------------- */}
@@ -117,19 +147,27 @@ export const PrintOrderTemplate: React.FC<PrintOrderTemplateProps> = ({
             </div>
           </div>
 
-          <div className="space-y-1 flex-1 flex flex-col min-h-0 pt-1">
+          <div className="space-y-1 min-h-0 pt-0.5">
             <label className="block text-[10px] font-bold text-stone-800">
               कामको विवरण / प्रोजेक्ट शीर्षक *:
             </label>
-            <textarea
+            <input
+              type="text"
               required
-              rows={2}
               value={formData.jobTitle}
               onChange={(e) => updateField('jobTitle', e.target.value)}
               placeholder="उदा. वार्षिक प्रतिवेदन २०८१/८२ छपाई तथा बाइन्डिङ"
-              className="w-full flex-1 min-h-[58px] bg-transparent border border-stone-400 focus:border-stone-900 focus:ring-1 focus:ring-stone-900 p-2 font-bold text-xs text-stone-900 rounded-none resize-none leading-relaxed"
+              className="w-full bg-transparent border border-stone-400 focus:border-stone-900 focus:ring-1 focus:ring-stone-900 px-2 py-1 font-bold text-xs text-stone-900 rounded-none leading-relaxed h-[32px]"
             />
           </div>
+
+          {/* Workflow Stage Template Selection */}
+          <WorkflowStageSelector
+            workflowTemplateId={formData.workflowTemplateId}
+            onWorkflowTemplateChange={(tplId) => updateField('workflowTemplateId', tplId)}
+            workflowTemplates={workflowTemplates}
+            departments={departments}
+          />
         </div>
 
         {/* Top Right: Order No, QR & Dates */}
@@ -140,29 +178,29 @@ export const PrintOrderTemplate: React.FC<PrintOrderTemplateProps> = ({
                 अर्डर नं. (Order No):
               </div>
               <Link
-                to={`/order-status/${encodeURIComponent(orderNumberPreview)}`}
+                to={`/public/order-status/${encodeURIComponent(orderNumberPreview)}`}
                 target="_blank"
                 className="text-base sm:text-lg font-black font-mono tracking-wider text-stone-950 hover:text-teal-700 block truncate"
-                title="अर्डर स्थिति हेर्न क्लिक गर्नुहोस्"
+                title="सार्वजनिक अर्डर स्थिति हेर्न क्लिक गर्नुहोस्"
               >
                 {orderNumberPreview}
               </Link>
               <div className="mt-1 flex items-center gap-1 text-[8px] text-stone-500 font-semibold">
                 <span className="bg-stone-100 text-stone-700 px-1 py-0.2 border border-stone-300">
-                  स्क्यान / ट्र्याक
+                  सार्वजनिक पहुँच / ट्र्याक
                 </span>
                 <ExternalLink className="w-2.5 h-2.5 text-stone-400" />
               </div>
             </div>
 
             <Link
-              to={`/order-status/${encodeURIComponent(orderNumberPreview)}`}
+              to={`/public/order-status/${encodeURIComponent(orderNumberPreview)}`}
               target="_blank"
               className="p-1 bg-white border border-stone-300 hover:border-stone-900 transition-colors shrink-0 shadow-xs"
-              title="QR स्क्यान गरी अर्डर स्थिति हेर्नुहोस्"
+              title="QR स्क्यान गरी सार्वजनिक अर्डर स्थिति हेर्नुहोस्"
             >
               <QRCodeSVG
-                value={`${typeof window !== 'undefined' ? window.location.origin : ''}/order-status/${encodeURIComponent(orderNumberPreview)}`}
+                value={`${typeof window !== 'undefined' ? window.location.origin : ''}/public/order-status/${encodeURIComponent(orderNumberPreview)}`}
                 size={58}
                 level="M"
                 includeMargin={false}
@@ -172,11 +210,10 @@ export const PrintOrderTemplate: React.FC<PrintOrderTemplateProps> = ({
 
           <div className="space-y-1">
             <label className="block text-[9px] font-bold text-stone-700">अर्डर मिति:</label>
-            <input
-              type="date"
+            <NepaliDatePickerInput
               value={formData.orderDate}
-              onChange={(e) => updateField('orderDate', e.target.value)}
-              className="w-full bg-white border border-stone-400 px-1.5 py-1 text-[11px] rounded-none focus:outline-none focus:border-stone-900"
+              onChange={(val) => updateField('orderDate', val)}
+              inputClassName="w-full bg-white border border-stone-400 px-1.5 py-1 text-[11px] h-7 rounded-none focus:outline-none focus:border-stone-900"
             />
           </div>
 
@@ -189,18 +226,17 @@ export const PrintOrderTemplate: React.FC<PrintOrderTemplateProps> = ({
                     key={d}
                     type="button"
                     onClick={() => updateField('dueDate', inputDate(d))}
-                    className="border border-stone-400 px-1 py-0.2 text-[8px] font-bold hover:bg-stone-900 hover:text-white transition-colors"
+                    className="border border-stone-400 px-1 py-0.2 text-[8px] font-bold hover:bg-stone-900 hover:text-white transition-colors cursor-pointer"
                   >
                     {toNepaliDigits(d)}दिन
                   </button>
                 ))}
               </div>
             </div>
-            <input
-              type="date"
+            <NepaliDatePickerInput
               value={formData.dueDate}
-              onChange={(e) => updateField('dueDate', e.target.value)}
-              className="w-full bg-white border border-stone-400 px-1.5 py-1 text-[11px] font-semibold text-rose-800 rounded-none focus:outline-none focus:border-stone-900"
+              onChange={(val) => updateField('dueDate', val)}
+              inputClassName="w-full bg-white border border-stone-400 px-1.5 py-1 text-[11px] h-7 font-semibold text-rose-800 rounded-none focus:outline-none focus:border-stone-900"
             />
           </div>
         </div>
@@ -210,8 +246,8 @@ export const PrintOrderTemplate: React.FC<PrintOrderTemplateProps> = ({
       {/* Primary Specs & Order Info (No inner borders)                          */}
       {/* --------------------------------------------------------------------- */}
       <div className="p-3 border-b border-stone-900 space-y-2.5 text-xs">
-        {/* Top: 5 Primary Specs */}
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+        {/* Top: 4 Primary Specs (Machine removed from here as it is selected per row in details table) */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
           <div>
             <label className="block text-[9px] font-bold text-stone-700 mb-1">अर्डर संख्या *:</label>
             <input
@@ -250,32 +286,40 @@ export const PrintOrderTemplate: React.FC<PrintOrderTemplateProps> = ({
 
           <div>
             <label className="block text-[9px] font-bold text-stone-700 mb-1">तयारी साइज:</label>
-            <input
-              type="text"
+            <select
               value={formData.preparedSize}
               onChange={(e) => updateField('preparedSize', e.target.value)}
-              placeholder="A4, 210 x 297 mm"
-              className="w-full bg-transparent border border-stone-400 focus:border-stone-900 px-2 py-1 text-xs rounded-none"
-            />
-          </div>
-
-          <div>
-            <label className="block text-[9px] font-bold text-stone-700 mb-1">प्रयोग गर्ने मेसिन:</label>
-            <select
-              value={formData.selectedMachine}
-              onChange={(e) => updateField('selectedMachine', e.target.value)}
               className="w-full bg-transparent border border-stone-400 focus:border-stone-900 px-1.5 py-1 text-xs rounded-none"
             >
-              <option value="">छानिएको छैन</option>
-              {machines.map((m) => (
-                <option key={m.id} value={m.nameNepali || m.title || m.name}>
-                  {m.nameNepali || m.title || m.name}
-                </option>
-              ))}
+              <option value="">साइज छान्नुहोस्...</option>
+              {pageSizes.length > 0 ? (
+                pageSizes.map((ps) => {
+                  const dim = ps.detail?.dimensions ? ` (${ps.detail.dimensions})` : '';
+                  return (
+                    <option key={ps.id} value={ps.title}>
+                      {ps.title}{dim}
+                    </option>
+                  );
+                })
+              ) : (
+                DEFAULT_PAGE_SIZES.map((s) => {
+                  const val = s.split(' ')[0];
+                  return (
+                    <option key={s} value={val}>
+                      {s}
+                    </option>
+                  );
+                })
+              )}
+              {formData.preparedSize &&
+                !pageSizes.some((ps) => ps.title === formData.preparedSize) &&
+                !DEFAULT_PAGE_SIZES.some((s) => s.split(' ')[0] === formData.preparedSize || s === formData.preparedSize) && (
+                  <option value={formData.preparedSize}>{formData.preparedSize}</option>
+                )}
             </select>
           </div>
 
-          <div className="col-span-2 sm:col-span-1">
+          <div>
             <label className="block text-[9px] font-bold text-stone-700 mb-1">प्राथमिकता:</label>
             <select
               value={formData.priority}
@@ -576,12 +620,14 @@ export const PrintOrderTemplate: React.FC<PrintOrderTemplateProps> = ({
         <div className="p-3 border-r border-b sm:border-b-0 border-stone-900 min-h-[90px] flex flex-col justify-between">
           <span className="font-bold text-[10px] text-stone-800">अर्डर दिनेको सही:</span>
           <div className="mt-6 border-t border-dotted border-stone-400 pt-1">
-            <input
-              type="text"
+            <FuzzySuggestionInput
               value={formData.signatures.customerSign}
-              onChange={(e) => updateSignature('customerSign', e.target.value)}
+              onChange={(val) => updateSignature('customerSign', val)}
               placeholder="नाम / पद"
-              className="w-full border-0 bg-transparent p-0 text-[10px] text-stone-700 focus:outline-none"
+              customers={customers}
+              employees={employees}
+              filterType="customers"
+              inputClassName="w-full border-0 bg-transparent p-0 text-[10px] text-stone-700 focus:outline-none placeholder:text-stone-300"
             />
           </div>
         </div>
@@ -589,12 +635,14 @@ export const PrintOrderTemplate: React.FC<PrintOrderTemplateProps> = ({
         <div className="p-3 border-r sm:border-r border-b sm:border-b-0 border-stone-900 min-h-[90px] flex flex-col justify-between">
           <span className="font-bold text-[10px] text-stone-800">अपरेटरको सही:</span>
           <div className="mt-6 border-t border-dotted border-stone-400 pt-1">
-            <input
-              type="text"
+            <FuzzySuggestionInput
               value={formData.signatures.operatorSign}
-              onChange={(e) => updateSignature('operatorSign', e.target.value)}
+              onChange={(val) => updateSignature('operatorSign', val)}
               placeholder="नाम / मेसिन अपरेटर"
-              className="w-full border-0 bg-transparent p-0 text-[10px] text-stone-700 focus:outline-none"
+              customers={customers}
+              employees={employees}
+              filterType="employees"
+              inputClassName="w-full border-0 bg-transparent p-0 text-[10px] text-stone-700 focus:outline-none placeholder:text-stone-300"
             />
           </div>
         </div>
@@ -602,12 +650,14 @@ export const PrintOrderTemplate: React.FC<PrintOrderTemplateProps> = ({
         <div className="p-3 border-r border-stone-900 min-h-[90px] flex flex-col justify-between">
           <span className="font-bold text-[10px] text-stone-800">बाइन्डिङ गर्नेको सही:</span>
           <div className="mt-6 border-t border-dotted border-stone-400 pt-1">
-            <input
-              type="text"
+            <FuzzySuggestionInput
               value={formData.signatures.bindingSign}
-              onChange={(e) => updateSignature('bindingSign', e.target.value)}
+              onChange={(val) => updateSignature('bindingSign', val)}
               placeholder="नाम / बाइन्डर"
-              className="w-full border-0 bg-transparent p-0 text-[10px] text-stone-700 focus:outline-none"
+              customers={customers}
+              employees={employees}
+              filterType="employees"
+              inputClassName="w-full border-0 bg-transparent p-0 text-[10px] text-stone-700 focus:outline-none placeholder:text-stone-300"
             />
           </div>
         </div>
@@ -615,12 +665,14 @@ export const PrintOrderTemplate: React.FC<PrintOrderTemplateProps> = ({
         <div className="p-3 min-h-[90px] flex flex-col justify-between">
           <span className="font-bold text-[10px] text-stone-800">प्रमाणित गर्नेको सही:</span>
           <div className="mt-6 border-t border-dotted border-stone-400 pt-1">
-            <input
-              type="text"
+            <FuzzySuggestionInput
               value={formData.signatures.approverSign}
-              onChange={(e) => updateSignature('approverSign', e.target.value)}
+              onChange={(val) => updateSignature('approverSign', val)}
               placeholder="नाम / सुपरभाइजर"
-              className="w-full border-0 bg-transparent p-0 text-[10px] text-stone-700 focus:outline-none"
+              customers={customers}
+              employees={employees}
+              filterType="employees"
+              inputClassName="w-full border-0 bg-transparent p-0 text-[10px] text-stone-700 focus:outline-none placeholder:text-stone-300"
             />
           </div>
         </div>

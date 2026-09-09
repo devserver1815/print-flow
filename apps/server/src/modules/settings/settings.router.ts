@@ -34,6 +34,7 @@ router.delete('/customers/:id', requireRole(['admin']), (req, res) => settingsCo
 router.get('/employees', (req, res) => settingsController.getEmployees(req, res));
 router.post('/employees', requireRole(['admin']), (req, res) => settingsController.createEmployee(req, res));
 router.patch('/employees/:id', requireRole(['admin']), (req, res) => settingsController.updateEmployee(req, res));
+router.delete('/employees/:id', requireRole(['admin']), (req, res) => settingsController.deleteEmployee(req, res));
 
 // -------------------------------------------------------------
 // Departments (शाखा तथा विभागहरू)
@@ -52,6 +53,14 @@ router.delete('/roles/:id', requireRole(['admin']), (req, res) => settingsContro
 // -------------------------------------------------------------
 router.get('/order-types', (req, res) => settingsController.getOrderTypes(req, res));
 router.post('/order-types', requireRole(['admin']), (req, res) => settingsController.createOrderType(req, res));
+
+// -------------------------------------------------------------
+// Workflow Stage Templates (कार्यप्रवाह चरण ढाँचाहरू)
+// -------------------------------------------------------------
+router.get('/workflow-templates', (req, res) => settingsController.getWorkflowTemplates(req, res));
+router.post('/workflow-templates', requireRole(['admin']), (req, res) => settingsController.createWorkflowTemplate(req, res));
+router.patch('/workflow-templates/:id', requireRole(['admin']), (req, res) => settingsController.updateWorkflowTemplate(req, res));
+router.delete('/workflow-templates/:id', requireRole(['admin']), (req, res) => settingsController.deleteWorkflowTemplate(req, res));
 
 // -------------------------------------------------------------
 // Production Machines (Legacy helper routes)

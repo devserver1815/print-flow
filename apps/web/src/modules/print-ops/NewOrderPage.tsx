@@ -47,6 +47,11 @@ export const NewOrderPage: React.FC = () => {
     queryFn: () => api.getParameters('machine'),
   });
 
+  const { data: pageSizes = [] } = useQuery({
+    queryKey: ['parameters', 'page_size'],
+    queryFn: () => api.getParameters('page_size'),
+  });
+
   const { data: orderTypes = [] } = useQuery({
     queryKey: ['order-types'],
     queryFn: api.getOrderTypes,
@@ -55,6 +60,21 @@ export const NewOrderPage: React.FC = () => {
   const { data: catalogItems = [] } = useQuery({
     queryKey: ['items', 'catalog'],
     queryFn: () => api.getItems(),
+  });
+
+  const { data: employees = [] } = useQuery({
+    queryKey: ['employees'],
+    queryFn: () => api.getEmployees(),
+  });
+
+  const { data: workflowTemplates = [] } = useQuery({
+    queryKey: ['workflow-templates'],
+    queryFn: api.getWorkflowTemplates,
+  });
+
+  const { data: departments = [] } = useQuery({
+    queryKey: ['departments'],
+    queryFn: api.getDepartments,
   });
 
   // Client Selection State (Non-strict combobox dropdown)
@@ -186,6 +206,12 @@ export const NewOrderPage: React.FC = () => {
         Object.values(r).some((val) => typeof val === 'string' && val.trim().length > 0)
       );
 
+      const selectedPrintTemplate = workflowTemplates.find((t) => t.id === printFormData.workflowTemplateId);
+      const printFirstStep = selectedPrintTemplate?.steps && [...selectedPrintTemplate.steps].sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0))[0];
+      const initialDept = printFirstStep
+        ? printFirstStep.department?.code || departments.find((d) => d.id === printFirstStep.departmentId)?.code || 'design'
+        : 'design';
+
       createOrderMutation.mutate({
         customerId,
         customerName,
@@ -194,7 +220,8 @@ export const NewOrderPage: React.FC = () => {
         paperType: printFormData.specRows[0]?.paperQuality || 'आर्ट पेपर',
         quantity: Number(printFormData.quantity || 1),
         stage: 'नयाँ',
-        currentDepartmentCode: 'design',
+        currentDepartmentCode: initialDept,
+        workflowTemplateId: printFormData.workflowTemplateId || undefined,
         priority: printFormData.priority,
         deliveryDate: printFormData.dueDate,
         productionItems: activeRows,
@@ -217,7 +244,8 @@ export const NewOrderPage: React.FC = () => {
       });
     } else {
       // PRODUCT ORDER SUBMISSION
-      if (!productFormData.orderTitle.trim()) {
+      const rawTitle = (productFormData.orderTitle || productFormData.jobTitle || '').trim();
+      if (!rawTitle) {
         alert('कृपया सामान अर्डरको प्रयोजन वा शीर्षक अनिवार्य राख्नुहोस्।');
         return;
       }
@@ -231,15 +259,22 @@ export const NewOrderPage: React.FC = () => {
         return;
       }
 
+      const selectedProductTemplate = workflowTemplates.find((t) => t.id === productFormData.workflowTemplateId);
+      const productFirstStep = selectedProductTemplate?.steps && [...selectedProductTemplate.steps].sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0))[0];
+      const initialDept = productFirstStep
+        ? productFirstStep.department?.code || departments.find((d) => d.id === productFirstStep.departmentId)?.code || 'store'
+        : 'store';
+
       createOrderMutation.mutate({
         customerId,
         customerName,
         phone: customerForm.mobile || '',
-        jobTitle: productFormData.orderTitle.trim(),
+        jobTitle: rawTitle,
         paperType: 'सामान / स्टोर आपूर्ति',
         quantity: activeProductRows.length,
         stage: 'नयाँ',
-        currentDepartmentCode: 'store',
+        currentDepartmentCode: initialDept,
+        workflowTemplateId: productFormData.workflowTemplateId || undefined,
         priority: productFormData.priority,
         deliveryDate: productFormData.dueDate,
         productionItems: activeProductRows.map(row => ({ ...row, description: row.description.trim(), itemId: catalogItems.find(item => item.isActive && item.title.trim().toLowerCase() === row.description.trim().toLowerCase())?.id })),
@@ -480,6 +515,11 @@ export const NewOrderPage: React.FC = () => {
             orderTypes={orderTypes}
             clientAndContactDisplay={clientAndContactDisplay}
             orderNumberPreview={orderNumberPreview}
+            customers={customers}
+            employees={employees}
+            pageSizes={pageSizes}
+            workflowTemplates={workflowTemplates}
+            departments={departments}
           />
         ) : (
           <ProductOrderTemplate
@@ -488,6 +528,11 @@ export const NewOrderPage: React.FC = () => {
             catalogItems={catalogItems}
             clientAndContactDisplay={clientAndContactDisplay}
             orderNumberPreview={orderNumberPreview}
+            customers={customers}
+            employees={employees}
+            units={units}
+            workflowTemplates={workflowTemplates}
+            departments={departments}
           />
         )}
 

@@ -48,7 +48,7 @@ export class EmployeeEntity extends BaseEntity {
   @Column({ type: 'varchar', name: 'password_hash', select: false, nullable: true })
   passwordHash?: string;
 
-  @Column({ type: 'date', name: 'joining_date', nullable: true })
+  @Column({ type: 'varchar', length: 50, name: 'joining_date', nullable: true })
   joiningDate?: string;
 
   @Column({ type: 'boolean', name: 'is_active', default: true })

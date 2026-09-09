@@ -55,6 +55,7 @@ export interface PrintOrderFormData {
   orderType: string;
   orderNature: string;
   workflow: string;
+  workflowTemplateId?: string;
   priority: 'standard' | 'rush' | 'urgent';
   specialInstructions: string;
   specRows: PrintOrderSpecRow[];
@@ -86,6 +87,8 @@ export interface ProductOrderSignatures {
 }
 
 export interface ProductOrderFormData {
+  jobTitle?: string;       // प्रयोजन / शीर्षक
+  workflowTemplateId?: string;
   orderTitle: string;     // अर्डर शीर्षक / प्रयोजन
   orderDate: string;      // मिति
   dueDate: string;        // आवश्यक मिति

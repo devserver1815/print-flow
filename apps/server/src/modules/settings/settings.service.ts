@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { AppDataSource, isDatabaseConnected } from '../../database/data-source';
 import { DepartmentEntity } from './department.entity';
+import { WorkflowTemplateEntity, WorkflowTemplateStepEntity } from './workflow-template.entity';
 import { OrderTypeEntity } from './order-type.entity';
 import { CustomerEntity } from './customer.entity';
 import { ProductionMachineEntity } from './machine.entity';
@@ -328,11 +329,45 @@ export class SettingsService {
   }
 
   // -------------------------------------------------------------
-  // Unified Setup Parameters (Machines, Measurement Units, Finishing)
+  // Unified Setup Parameters (Machines, Measurement Units, Finishing, Page Sizes)
   // -------------------------------------------------------------
   async getParameters(group?: string): Promise<SetupParameterEntity[]> {
     if (isDatabaseConnected) {
       const repo = AppDataSource.getRepository(SetupParameterEntity);
+      if (group === 'page_size') {
+        const count = await repo.count({ where: { group: 'page_size' } });
+        if (count === 0) {
+          const defaultPageSizes = [
+            { title: 'A4', slug: 'a4', uniqueIdentifier: 'ps_a4', orderby: 1, detail: { dimensions: '210 × 297 mm', category: 'standard' } },
+            { title: 'A3', slug: 'a3', uniqueIdentifier: 'ps_a3', orderby: 2, detail: { dimensions: '297 × 420 mm', category: 'standard' } },
+            { title: 'A5', slug: 'a5', uniqueIdentifier: 'ps_a5', orderby: 3, detail: { dimensions: '148 × 210 mm', category: 'standard' } },
+            { title: 'B4', slug: 'b4', uniqueIdentifier: 'ps_b4', orderby: 4, detail: { dimensions: '250 × 353 mm', category: 'standard' } },
+            { title: 'B5', slug: 'b5', uniqueIdentifier: 'ps_b5', orderby: 5, detail: { dimensions: '176 × 250 mm', category: 'standard' } },
+            { title: 'डिमाइ १/८ (1/8 Demmi)', slug: '1-8-demmi', uniqueIdentifier: 'ps_1_8_demmi', orderby: 6, detail: { dimensions: '5.75 × 8.75 in', category: 'demmi' } },
+            { title: 'डिमाइ १/४ (1/4 Demmi)', slug: '1-4-demmi', uniqueIdentifier: 'ps_1_4_demmi', orderby: 7, detail: { dimensions: '8.75 × 11.5 in', category: 'demmi' } },
+            { title: 'डिमाइ १/२ (1/2 Demmi)', slug: '1-2-demmi', uniqueIdentifier: 'ps_1_2_demmi', orderby: 8, detail: { dimensions: '11.5 × 17.5 in', category: 'demmi' } },
+            { title: 'फूल डिमाइ (Full Demmi)', slug: 'full-demmi', uniqueIdentifier: 'ps_full_demmi', orderby: 9, detail: { dimensions: '18 × 23 in', category: 'demmi' } },
+            { title: '१२ × १८ इन्च (12 × 18)', slug: '12-18-inch', uniqueIdentifier: 'ps_12_18', orderby: 10, detail: { dimensions: '12 × 18 in', category: 'digital' } },
+            { title: '१३ × १९ इन्च (13 × 19)', slug: '13-19-inch', uniqueIdentifier: 'ps_13_19', orderby: 11, detail: { dimensions: '13 × 19 in', category: 'digital' } },
+            { title: 'लिगल (Legal)', slug: 'legal', uniqueIdentifier: 'ps_legal', orderby: 12, detail: { dimensions: '8.5 × 14 in', category: 'office' } },
+            { title: 'लेटर (Letter)', slug: 'letter', uniqueIdentifier: 'ps_letter', orderby: 13, detail: { dimensions: '8.5 × 11 in', category: 'office' } },
+          ];
+          for (const ps of defaultPageSizes) {
+            await repo.save(
+              repo.create({
+                group: 'page_size',
+                uniqueIdentifier: ps.uniqueIdentifier,
+                title: ps.title,
+                slug: ps.slug,
+                orderby: ps.orderby,
+                isActive: true,
+                detail: ps.detail,
+              })
+            );
+          }
+        }
+      }
+
       const where = group ? { group } : {};
       return repo.find({
         where,
@@ -662,11 +697,22 @@ export class SettingsService {
     }
 
     throw new Error('Database connection is unavailable');
+  }
 
-    /* const emp = this.inMemoryEmployees.find((e) => e.id === id);
-    if (!emp) throw new Error('कर्मचारी फेला परेन');
-    Object.assign(emp, data);
-    return emp; */
+  async deleteEmployee(id: string): Promise<boolean> {
+    if (isDatabaseConnected) {
+      const repo = AppDataSource.getRepository(EmployeeEntity);
+      const emp = await repo.findOneBy({ id });
+      if (!emp) throw new Error('कर्मचारी फेला परेन');
+      try {
+        await AppDataSource.query('UPDATE "departments" SET "department_head_id" = NULL WHERE "department_head_id" = $1', [id]);
+      } catch {
+        // Ignore if department_head_id column doesn't exist
+      }
+      await repo.delete(id);
+      return true;
+    }
+    throw new Error('Database connection is unavailable');
   }
 
   // -------------------------------------------------------------
@@ -917,6 +963,155 @@ export class SettingsService {
       return repo.save(type);
     }
     throw new Error('डाटाबेस जडान उपलब्ध छैन');
+  }
+
+  async getWorkflowTemplates(): Promise<WorkflowTemplateEntity[]> {
+    if (!isDatabaseConnected) return [];
+    const repo = AppDataSource.getRepository(WorkflowTemplateEntity);
+    const templates = await repo.find({
+      where: { isActive: true },
+      relations: ['steps', 'steps.department'],
+      order: { isDefault: 'DESC', nameNepali: 'ASC' },
+    });
+    templates.forEach((t) => {
+      if (t.steps) {
+        t.steps.sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
+      }
+    });
+    return templates;
+  }
+
+  async createWorkflowTemplate(data: {
+    code?: string;
+    nameNepali: string;
+    description?: string;
+    isActive?: boolean;
+    isDefault?: boolean;
+    steps?: Array<{
+      departmentId: string;
+      sortOrder?: number;
+      requiredRole?: string;
+    }>;
+  }): Promise<WorkflowTemplateEntity> {
+    if (!isDatabaseConnected) throw new Error('डाटाबेस जडान उपलब्ध छैन');
+    const repo = AppDataSource.getRepository(WorkflowTemplateEntity);
+    const stepRepo = AppDataSource.getRepository(WorkflowTemplateStepEntity);
+
+    if (!data.nameNepali || !data.nameNepali.trim()) {
+      throw new Error('कार्यप्रवाह ढाँचाको नाम आवश्यक छ');
+    }
+
+    const code =
+      data.code && data.code.trim()
+        ? data.code.trim().toLowerCase().replace(/[^a-z0-9_]/g, '_')
+        : `wt_${Date.now()}`;
+
+    if (data.isDefault) {
+      await repo.update({}, { isDefault: false });
+    }
+
+    const template = repo.create({
+      code,
+      nameNepali: data.nameNepali.trim(),
+      description: data.description?.trim() || undefined,
+      isActive: data.isActive !== false,
+      isDefault: Boolean(data.isDefault),
+    });
+
+    const saved = await repo.save(template);
+
+    if (data.steps && data.steps.length > 0) {
+      const stepEntities = data.steps.map((s, idx) =>
+        stepRepo.create({
+          workflowTemplateId: saved.id,
+          departmentId: s.departmentId,
+          sortOrder: s.sortOrder ?? idx + 1,
+          requiredRole: s.requiredRole || 'admin',
+        })
+      );
+      await stepRepo.save(stepEntities);
+    }
+
+    const result = await repo.findOne({
+      where: { id: saved.id },
+      relations: ['steps', 'steps.department'],
+    });
+    if (result?.steps) {
+      result.steps.sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
+    }
+    return result!;
+  }
+
+  async updateWorkflowTemplate(
+    id: string,
+    data: {
+      code?: string;
+      nameNepali?: string;
+      description?: string;
+      isActive?: boolean;
+      isDefault?: boolean;
+      steps?: Array<{
+        departmentId: string;
+        sortOrder?: number;
+        requiredRole?: string;
+      }>;
+    }
+  ): Promise<WorkflowTemplateEntity> {
+    if (!isDatabaseConnected) throw new Error('डाटाबेस जडान उपलब्ध छैन');
+    const repo = AppDataSource.getRepository(WorkflowTemplateEntity);
+    const stepRepo = AppDataSource.getRepository(WorkflowTemplateStepEntity);
+
+    const template = await repo.findOne({ where: { id }, relations: ['steps'] });
+    if (!template) throw new Error('कार्यप्रवाह ढाँचा फेला परेन');
+
+    if (data.nameNepali !== undefined) template.nameNepali = data.nameNepali.trim();
+    if (data.code !== undefined && data.code.trim()) {
+      template.code = data.code.trim().toLowerCase().replace(/[^a-z0-9_]/g, '_');
+    }
+    if (data.description !== undefined) template.description = data.description.trim() || undefined;
+    if (data.isActive !== undefined) template.isActive = data.isActive;
+
+    if (data.isDefault) {
+      await repo.update({}, { isDefault: false });
+      template.isDefault = true;
+    } else if (data.isDefault !== undefined) {
+      template.isDefault = data.isDefault;
+    }
+
+    await repo.save(template);
+
+    if (data.steps !== undefined) {
+      await stepRepo.delete({ workflowTemplateId: id });
+      if (data.steps.length > 0) {
+        const stepEntities = data.steps.map((s, idx) =>
+          stepRepo.create({
+            workflowTemplateId: id,
+            departmentId: s.departmentId,
+            sortOrder: s.sortOrder ?? idx + 1,
+            requiredRole: s.requiredRole || 'admin',
+          })
+        );
+        await stepRepo.save(stepEntities);
+      }
+    }
+
+    const updated = await repo.findOne({
+      where: { id },
+      relations: ['steps', 'steps.department'],
+    });
+    if (updated?.steps) {
+      updated.steps.sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
+    }
+    return updated!;
+  }
+
+  async deleteWorkflowTemplate(id: string): Promise<void> {
+    if (!isDatabaseConnected) throw new Error('डाटाबेस जडान उपलब्ध छैन');
+    const repo = AppDataSource.getRepository(WorkflowTemplateEntity);
+    const template = await repo.findOne({ where: { id } });
+    if (!template) throw new Error('कार्यप्रवाह ढाँचा फेला परेन');
+    template.isActive = false;
+    await repo.save(template);
   }
 }
 

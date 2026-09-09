@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useNavigate, Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
   Archive,
@@ -8,7 +9,6 @@ import {
   Layers,
   FileCheck,
 } from 'lucide-react';
-import { Link } from 'react-router-dom';
 import { PageHeader } from '../../components/PageHeader';
 import { Card } from '../../components/Card';
 import { Badge } from '../../components/Badge';
@@ -18,6 +18,7 @@ import { api, JobOrder } from '../../services/api';
 import { t, toNepaliDigits } from '../../locales/i18n';
 
 export const CompletedOrdersPage: React.FC = () => {
+  const navigate = useNavigate();
   const [search, setSearch] = useState('');
 
   const { data: orders = [], isLoading } = useQuery({
@@ -150,6 +151,7 @@ export const CompletedOrdersPage: React.FC = () => {
           data={filteredOrders}
           keyExtractor={(row) => row.id}
           loading={isLoading}
+          onRowClick={(row) => navigate(`/orders/${row.id}`)}
           emptyMessage="कुनै पनि सम्पन्न अर्डर फेला परेन।"
           toolbar={<TableToolbar search={search} setSearch={setSearch} placeholder={t.completedOrders.searchPlaceholder} count={<>जम्मा <strong className="font-mono">{toNepaliDigits(filteredOrders.length)}</strong> सम्पन्न</>} />}
         />

@@ -7,8 +7,6 @@ import { NewOrderPage } from '../modules/print-ops/NewOrderPage';
 import { DueOrdersPage } from '../modules/print-ops/DueOrdersPage';
 import { CompletedOrdersPage } from '../modules/print-ops/CompletedOrdersPage';
 import { ProductionMapPage } from '../modules/production/ProductionMapPage';
-import { InventoryHubPage } from '../modules/print-ops/InventoryHubPage';
-import { AccountingPage } from '../modules/accounting/AccountingPage';
 import { SetupPage } from '../modules/setup/SetupPage';
 import { OrganizationPage } from '../modules/setup/OrganizationPage';
 import { CustomersPage } from '../modules/customers/CustomersPage';
@@ -16,6 +14,7 @@ import { LoginPage } from '../modules/auth/LoginPage';
 import { OrderStatusPage } from '../modules/print-ops/OrderStatusPage';
 import { PublicOrderStatusPage } from '../modules/print-ops/PublicOrderStatusPage';
 import { JobOrderDetailPage } from '../modules/print-ops/JobOrderDetailPage';
+import { StageTemplatesPage } from '../modules/setup/StageTemplatesPage';
 import { useAuth } from '../context/AuthContext';
 import { Loader2, ShieldAlert } from 'lucide-react';
 import { Card } from '../components/Card';
@@ -158,31 +157,25 @@ export const router = createBrowserRouter([
       },
       {
         path: 'inventory',
-        element: (
-          <ProtectedRoute permission="inventory.manage">
-            <InventoryHubPage />
-          </ProtectedRoute>
-        ),
+        element: <Navigate to="/items" replace />,
       },
       {
         path: 'accounting',
-        element: (
-          <ProtectedRoute permission="accounting.manage">
-            <AccountingPage />
-          </ProtectedRoute>
-        ),
+        element: <Navigate to="/" replace />,
       },
       { path: 'employees', element: <ProtectedRoute permission="setup.manage"><SetupPage section="staff" /></ProtectedRoute> },
       { path: 'organization', element: <ProtectedRoute permission="setup.manage"><OrganizationPage /></ProtectedRoute> },
       { path: 'permissions', element: <ProtectedRoute permission="setup.manage"><SetupPage section="permissions" /></ProtectedRoute> },
-      { path: 'items', element: <Navigate to="/inventory?tab=items" replace /> },
+      { path: 'items', element: <ProtectedRoute permission="inventory.manage"><SetupPage section="items" /></ProtectedRoute> },
+      { path: 'setup/finishing', element: <ProtectedRoute permission="setup.manage"><SetupPage section="finishing" /></ProtectedRoute> },
+      { path: 'setup/machines', element: <ProtectedRoute permission="setup.manage"><SetupPage section="machines" /></ProtectedRoute> },
+      { path: 'setup/units', element: <ProtectedRoute permission="setup.manage"><SetupPage section="units" /></ProtectedRoute> },
+      { path: 'setup/page-sizes', element: <ProtectedRoute permission="setup.manage"><SetupPage section="page-sizes" /></ProtectedRoute> },
+      { path: 'setup/stages', element: <ProtectedRoute permission="setup.manage"><StageTemplatesPage /></ProtectedRoute> },
+      { path: 'setup/workflow-stages', element: <Navigate to="/setup/stages" replace /> },
       {
         path: 'setup',
-        element: (
-          <ProtectedRoute permission="setup.manage">
-            <SetupPage />
-          </ProtectedRoute>
-        ),
+        element: <Navigate to="/setup/finishing" replace />,
       },
       {
         path: 'payroll',

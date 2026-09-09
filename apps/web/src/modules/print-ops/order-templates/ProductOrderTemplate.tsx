@@ -1,11 +1,15 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { Plus, Trash2, ChevronDown, ExternalLink } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { ProductOrderFormData, ProductOrderRow } from './types';
 import { inputDate } from './defaults';
 import { toNepaliDigits } from '../../../locales/i18n';
-import { Item } from '../../../services/api';
+import { api, Item, Customer, Employee, WorkflowTemplate, Department } from '../../../services/api';
+import { NepaliDatePickerInput } from '../../../components/NepaliDatePickerInput';
+import { FuzzySuggestionInput } from '../../../components/FuzzySuggestionInput';
+import { WorkflowStageSelector } from '../WorkflowStageSelector';
 
 interface ProductOrderTemplateProps {
   formData: ProductOrderFormData;
@@ -13,6 +17,11 @@ interface ProductOrderTemplateProps {
   catalogItems?: Item[];
   clientAndContactDisplay?: string;
   orderNumberPreview?: string;
+  customers?: Customer[];
+  employees?: Employee[];
+  units?: Array<{ id: string | number; title?: string; nameNepali?: string; abbreviation?: string; name?: string }>;
+  workflowTemplates?: WorkflowTemplate[];
+  departments?: Department[];
 }
 
 
@@ -22,7 +31,43 @@ export const ProductOrderTemplate: React.FC<ProductOrderTemplateProps> = ({
   catalogItems = [],
   clientAndContactDisplay = '',
   orderNumberPreview = 'PRD-NEW',
+  customers,
+  employees,
+  units: propUnits,
+  workflowTemplates = [],
+  departments = [],
 }) => {
+  const { data: fetchedUnits = [] } = useQuery({
+    queryKey: ['parameters', 'measurement_unit'],
+    queryFn: () => api.getParameters('measurement_unit'),
+    enabled: !propUnits || propUnits.length === 0,
+  });
+
+  const allUnits = propUnits && propUnits.length > 0 ? propUnits : fetchedUnits;
+
+  const availableUnits = useMemo(() => {
+    const list = [
+      { value: 'थान', label: 'थान' },
+      { value: 'प्रति', label: 'प्रति' },
+      { value: 'रिम', label: 'रिम' },
+      { value: 'प्याकेट', label: 'प्याकेट' },
+      { value: 'सेट', label: 'सेट' },
+      { value: 'रोल', label: 'रोल' },
+      { value: 'केजी', label: 'केजी' },
+      { value: 'पाता', label: 'पाता' },
+      { value: 'वर्ग फिट', label: 'वर्ग फिट' },
+    ];
+    if (allUnits.length > 0) {
+      (allUnits as any[]).forEach((u) => {
+        const val = u.abbreviation || u.title || u.nameNepali || u.name || u.slug;
+        if (val && !list.some((item) => item.value === val)) {
+          list.push({ value: val, label: u.nameNepali || u.title || u.name || val });
+        }
+      });
+    }
+    return list;
+  }, [allUnits]);
+
   const updateField = <K extends keyof ProductOrderFormData>(key: K, value: ProductOrderFormData[K]) => {
     setFormData((prev) => ({ ...prev, [key]: value }));
   };
@@ -111,7 +156,7 @@ export const ProductOrderTemplate: React.FC<ProductOrderTemplateProps> = ({
   };
 
   return (
-    <div className="order-sheet w-full bg-white shadow-sm border border-stone-900 rounded-none text-stone-950 font-sans text-xs leading-tight select-text">
+    <div className="order-sheet w-full bg-white shadow-sm border border-t-0 border-stone-900 rounded-none text-stone-950 font-sans text-xs leading-tight select-text">
       {/* --------------------------------------------------------------------- */}
       {/* TOP HEADER: Order Number, Customer, Purpose, Dates                    */}
       {/* --------------------------------------------------------------------- */}
@@ -152,19 +197,30 @@ export const ProductOrderTemplate: React.FC<ProductOrderTemplateProps> = ({
             </div>
           </div>
 
-          <div className="space-y-1 flex-1 flex flex-col min-h-0 pt-1">
+          <div className="space-y-1 min-h-0 pt-0.5">
             <label className="block text-[10px] font-bold text-stone-800">
               सामान माग / अर्डरको शीर्षक वा प्रयोजन *:
             </label>
-            <textarea
+            <input
+              type="text"
               required
-              rows={2}
               value={formData.orderTitle}
-              onChange={(e) => updateField('orderTitle', e.target.value)}
+              onChange={(e) => {
+                updateField('orderTitle', e.target.value);
+                updateField('jobTitle', e.target.value);
+              }}
               placeholder="उदा. कार्यालय स्टेशनरी तथा प्याकेजिङ सामान माग"
-              className="w-full flex-1 min-h-[50px] bg-transparent border border-stone-400 focus:border-stone-900 focus:ring-1 focus:ring-stone-900 p-2 font-bold text-xs text-stone-900 rounded-none resize-none leading-relaxed"
+              className="w-full bg-transparent border border-stone-400 focus:border-stone-900 focus:ring-1 focus:ring-stone-900 px-2 py-1 font-bold text-xs text-stone-900 rounded-none leading-relaxed h-[32px]"
             />
           </div>
+
+          {/* Workflow Stage Template Selection */}
+          <WorkflowStageSelector
+            workflowTemplateId={formData.workflowTemplateId}
+            onWorkflowTemplateChange={(tplId) => updateField('workflowTemplateId', tplId)}
+            workflowTemplates={workflowTemplates}
+            departments={departments}
+          />
         </div>
 
         {/* Top Right: Order No, QR & Dates */}
@@ -175,29 +231,29 @@ export const ProductOrderTemplate: React.FC<ProductOrderTemplateProps> = ({
                 अर्डर नं. (Order No):
               </div>
               <Link
-                to={`/order-status/${encodeURIComponent(orderNumberPreview)}`}
+                to={`/public/order-status/${encodeURIComponent(orderNumberPreview)}`}
                 target="_blank"
                 className="text-base sm:text-lg font-black font-mono tracking-wider text-stone-950 hover:text-teal-700 block truncate"
-                title="अर्डर स्थिति हेर्न क्लिक गर्नुहोस्"
+                title="सार्वजनिक अर्डर स्थिति हेर्न क्लिक गर्नुहोस्"
               >
                 {orderNumberPreview}
               </Link>
               <div className="mt-1 flex items-center gap-1 text-[8px] text-stone-500 font-semibold">
                 <span className="bg-stone-100 text-stone-700 px-1 py-0.2 border border-stone-300">
-                  स्क्यान / ट्र्याक
+                  सार्वजनिक पहुँच / ट्र्याक
                 </span>
                 <ExternalLink className="w-2.5 h-2.5 text-stone-400" />
               </div>
             </div>
 
             <Link
-              to={`/order-status/${encodeURIComponent(orderNumberPreview)}`}
+              to={`/public/order-status/${encodeURIComponent(orderNumberPreview)}`}
               target="_blank"
               className="p-1 bg-white border border-stone-300 hover:border-stone-900 transition-colors shrink-0 shadow-xs"
-              title="QR स्क्यान गरी अर्डर स्थिति हेर्नुहोस्"
+              title="QR स्क्यान गरी सार्वजनिक अर्डर स्थिति हेर्नुहोस्"
             >
               <QRCodeSVG
-                value={`${typeof window !== 'undefined' ? window.location.origin : ''}/order-status/${encodeURIComponent(orderNumberPreview)}`}
+                value={`${typeof window !== 'undefined' ? window.location.origin : ''}/public/order-status/${encodeURIComponent(orderNumberPreview)}`}
                 size={58}
                 level="M"
                 includeMargin={false}
@@ -206,36 +262,34 @@ export const ProductOrderTemplate: React.FC<ProductOrderTemplateProps> = ({
           </div>
 
           <div className="space-y-1">
-            <label className="block text-[9px] font-bold text-stone-700">मिति (Order Date):</label>
-            <input
-              type="date"
+            <label className="block text-[9px] font-bold text-stone-700">अर्डर मिति:</label>
+            <NepaliDatePickerInput
               value={formData.orderDate}
-              onChange={(e) => updateField('orderDate', e.target.value)}
-              className="w-full bg-white border border-stone-400 px-1.5 py-1 text-[11px] rounded-none focus:outline-none focus:border-stone-900"
+              onChange={(val) => updateField('orderDate', val)}
+              inputClassName="w-full bg-white border border-stone-400 px-1.5 py-1 text-[11px] h-7 rounded-none focus:outline-none focus:border-stone-900"
             />
           </div>
 
           <div className="space-y-1">
             <div className="flex items-center justify-between">
-              <label className="text-[9px] font-bold text-stone-700">आवश्यक मिति (Due Date):</label>
+              <label className="text-[9px] font-bold text-stone-700">बुझाउनुपर्ने मिति:</label>
               <div className="flex gap-1">
                 {[1, 3, 5, 7, 10].map((d) => (
                   <button
                     key={d}
                     type="button"
                     onClick={() => updateField('dueDate', inputDate(d))}
-                    className="border border-stone-400 px-1 py-0.2 text-[8px] font-bold hover:bg-stone-900 hover:text-white transition-colors"
+                    className="border border-stone-400 px-1 py-0.2 text-[8px] font-bold hover:bg-stone-900 hover:text-white transition-colors cursor-pointer"
                   >
                     {toNepaliDigits(d)}दिन
                   </button>
                 ))}
               </div>
             </div>
-            <input
-              type="date"
+            <NepaliDatePickerInput
               value={formData.dueDate}
-              onChange={(e) => updateField('dueDate', e.target.value)}
-              className="w-full bg-white border border-stone-400 px-1.5 py-1 text-[11px] font-semibold text-rose-800 rounded-none focus:outline-none focus:border-stone-900"
+              onChange={(val) => updateField('dueDate', val)}
+              inputClassName="w-full bg-white border border-stone-400 px-1.5 py-1 text-[11px] h-7 font-semibold text-rose-800 rounded-none focus:outline-none focus:border-stone-900"
             />
           </div>
         </div>
@@ -436,13 +490,20 @@ export const ProductOrderTemplate: React.FC<ProductOrderTemplateProps> = ({
 
                 {/* 4. ईकाई */}
                 <td className="border-r border-stone-800 p-0.5">
-                  <input
-                    type="text"
-                    value={row.unit}
+                  <select
+                    value={row.unit || 'थान'}
                     onChange={(e) => handleRowChange(idx, 'unit', e.target.value)}
-                    placeholder="थान"
-                    className="w-full border-0 bg-transparent px-1 py-1 text-xs text-center text-stone-800 focus:outline-none focus:bg-amber-50 rounded-none"
-                  />
+                    className="w-full border-0 bg-transparent px-1 py-1 text-xs text-center font-medium text-stone-900 focus:outline-none focus:bg-amber-50 rounded-none cursor-pointer"
+                  >
+                    {availableUnits.map((u) => (
+                      <option key={u.value} value={u.value}>
+                        {u.label}
+                      </option>
+                    ))}
+                    {row.unit && !availableUnits.some((u) => u.value === row.unit) && (
+                      <option value={row.unit}>{row.unit}</option>
+                    )}
+                  </select>
                 </td>
 
                 {/* 5. स्रोत: खरिद (Purchase) */}
@@ -517,12 +578,13 @@ export const ProductOrderTemplate: React.FC<ProductOrderTemplateProps> = ({
             <span className="text-[11px] font-bold text-stone-900 whitespace-nowrap">
               अर्डर लिनेको नाम:
             </span>
-            <input
-              type="text"
+            <FuzzySuggestionInput
               value={formData.signatures.receiverName}
-              onChange={(e) => updateSignature('receiverName', e.target.value)}
+              onChange={(val) => updateSignature('receiverName', val)}
               placeholder="नाम लेख्नुहोस्"
-              className="w-full border-0 bg-transparent p-0 text-xs font-semibold text-stone-900 focus:outline-none placeholder:text-stone-300"
+              customers={customers}
+              employees={employees}
+              filterType="all"
             />
           </div>
           <div className="flex items-center gap-2 border-b border-dotted border-stone-400 pb-1">
@@ -545,12 +607,13 @@ export const ProductOrderTemplate: React.FC<ProductOrderTemplateProps> = ({
             <span className="text-[11px] font-bold text-stone-900 whitespace-nowrap">
               प्रमाणित गर्नेको नाम:
             </span>
-            <input
-              type="text"
+            <FuzzySuggestionInput
               value={formData.signatures.approverName}
-              onChange={(e) => updateSignature('approverName', e.target.value)}
+              onChange={(val) => updateSignature('approverName', val)}
               placeholder="प्रमाणितकर्ताको नाम"
-              className="w-full border-0 bg-transparent p-0 text-xs font-semibold text-stone-900 focus:outline-none placeholder:text-stone-300"
+              customers={customers}
+              employees={employees}
+              filterType="all"
             />
           </div>
           <div className="flex items-center gap-2 border-b border-dotted border-stone-400 pb-1">

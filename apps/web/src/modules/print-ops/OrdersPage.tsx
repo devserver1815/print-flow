@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { PlusCircle, Search, Filter, CheckCircle, ArrowRight } from 'lucide-react';
+import { PlusCircle, Search, Filter } from 'lucide-react';
 import { PageHeader } from '../../components/PageHeader';
 import { Card } from '../../components/Card';
 import { Button } from '../../components/Button';
@@ -13,6 +13,8 @@ import { Input } from '../../components/Input';
 import { Select } from '../../components/Select';
 import { t, toNepaliDigits } from '../../locales/i18n';
 import { api, JobOrder } from '../../services/api';
+import { NepaliDatePickerInput } from '../../components/NepaliDatePickerInput';
+import { inputDate } from './order-templates/defaults';
 
 export const OrdersPage: React.FC = () => {
   const navigate = useNavigate();
@@ -28,7 +30,7 @@ export const OrdersPage: React.FC = () => {
     phone: '',
     paperType: '१०० जीएसएम आर्ट पेपर',
     quantity: 1000,
-    deliveryDate: new Date().toISOString().split('T')[0],
+    deliveryDate: inputDate(0),
   });
 
   const { data: orders = [], isLoading } = useQuery({
@@ -47,37 +49,12 @@ export const OrdersPage: React.FC = () => {
         phone: '',
         paperType: '१०० जीएसएम आर्ट पेपर',
         quantity: 1000,
-        deliveryDate: new Date().toISOString().split('T')[0],
+        deliveryDate: inputDate(0),
       });
     },
   });
 
-  const updateStatusMutation = useMutation({
-    mutationFn: ({ id, stage }: { id: string; stage: string }) =>
-      api.updateOrderStatus(id, stage),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['orders'] });
-    },
-  });
-
   const stagesList = ['सबै', 'नयाँ', 'डिजाइन', 'प्लेट', 'छपाई', 'फिनिसिङ', 'सम्पन्न'];
-
-  const getNextStage = (current: string) => {
-    switch (current) {
-      case 'नयाँ':
-        return 'डिजाइन';
-      case 'डिजाइन':
-        return 'प्लेट';
-      case 'प्लेट':
-        return 'छपाई';
-      case 'छपाई':
-        return 'फिनिसिङ';
-      case 'फिनिसिङ':
-        return 'सम्पन्न';
-      default:
-        return null;
-    }
-  };
 
   const filteredOrders = orders.filter((order) => {
     const matchesSearch =
@@ -112,14 +89,12 @@ export const OrdersPage: React.FC = () => {
     {
       header: t.orders.orderNumber,
       accessor: (row) => (
-        <button
-          type="button"
-          onClick={() => navigate(`/order-status/${encodeURIComponent(row.orderNumber)}`)}
-          className="font-mono font-bold text-stone-950 hover:text-stone-700 hover:underline text-left cursor-pointer"
-          title="अर्डर स्थिति तथा टाइमलाइन हेर्न क्लिक गर्नुहोस्"
+        <span
+          className="font-mono font-bold text-stone-950 hover:underline"
+          title="अर्डर विवरण हेर्नुहोस्"
         >
           {row.orderNumber}
-        </button>
+        </span>
       ),
     },
     {
@@ -162,40 +137,28 @@ export const OrdersPage: React.FC = () => {
     },
     {
       header: t.common.action,
-      accessor: (row) => {
-        const next = getNextStage(row.stage);
-        return (
-          <div className="flex items-center gap-1.5">
-            <Button
-              variant="outline"
-              size="sm"
-              className="text-xs text-stone-700 border-stone-300 hover:bg-stone-100"
-              onClick={() => navigate(`/order-status/${encodeURIComponent(row.orderNumber)}`)}
-              title="अर्डर स्थिति तथा टाइमलाइन ट्र्याक गर्नुहोस्"
-            >
-              स्थिति
-            </Button>
-            {next ? (
-              <Button
-                variant="outline"
-                size="sm"
-                className="text-xs border-stone-800 text-stone-900 hover:bg-stone-100 font-semibold"
-                onClick={() =>
-                  updateStatusMutation.mutate({ id: row.id, stage: next })
-                }
-                disabled={updateStatusMutation.isPending}
-              >
-                <span>{next} मा लैजानुहोस्</span>
-                <ArrowRight size={13} className="ml-1" />
-              </Button>
-            ) : (
-              <span className="text-xs text-emerald-600 font-semibold flex items-center gap-1">
-                <CheckCircle size={14} /> सम्पन्न
-              </span>
-            )}
-          </div>
-        );
-      },
+      accessor: (row) => (
+        <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+          <Button
+            variant="outline"
+            size="sm"
+            className="text-xs text-stone-700 border-stone-300 hover:bg-stone-100 font-semibold"
+            onClick={() => navigate(`/orders/${row.id}`)}
+            title="अर्डरको सम्पूर्ण विवरण हेर्नुहोस्"
+          >
+            विवरण
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            className="text-xs text-stone-700 border-stone-300 hover:bg-stone-100"
+            onClick={() => navigate(`/order-status/${encodeURIComponent(row.orderNumber)}`)}
+            title="अर्डर स्थिति तथा टाइमलाइन ट्र्याक गर्नुहोस्"
+          >
+            स्थिति
+          </Button>
+        </div>
+      ),
     },
   ];
 
@@ -220,6 +183,7 @@ export const OrdersPage: React.FC = () => {
         data={filteredOrders}
         keyExtractor={(r) => r.id}
         loading={isLoading}
+        onRowClick={(row) => navigate(`/orders/${row.id}`)}
         toolbar={<TableToolbar search={search} setSearch={setSearch} placeholder="अर्डर नं., काम वा ग्राहक खोज्नुहोस्..." filters={stagesList.map(stage => <button key={stage} onClick={() => setSelectedStage(stage)} className={`px-2 py-1 ${selectedStage === stage ? 'bg-stone-900 text-white' : 'text-stone-600 hover:bg-stone-100'}`}>{stage}</button>)} action={<Button size="sm" variant="primary" icon={<PlusCircle size={15} />} onClick={() => navigate('/orders/new')}>{t.orders.newOrder}</Button>} />}
       />
 
@@ -290,11 +254,10 @@ export const OrdersPage: React.FC = () => {
               required
             />
           </div>
-          <Input
-            type="date"
+          <NepaliDatePickerInput
             label={t.orders.deliveryDate}
             value={form.deliveryDate}
-            onChange={(e) => setForm({ ...form, deliveryDate: e.target.value })}
+            onChange={(val) => setForm({ ...form, deliveryDate: val })}
             required
           />
         </form>

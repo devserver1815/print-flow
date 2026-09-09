@@ -28,6 +28,7 @@ import {
 import { QRCodeSVG } from 'qrcode.react';
 import { api, JobOrder, OrderActivity } from '../../services/api';
 import { toNepaliDigits } from '../../locales/i18n';
+import { ADToBS } from 'bikram-sambat-js';
 import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
 import { Badge } from '../../components/Badge';
@@ -109,19 +110,18 @@ const formatTimestamp = (dateStr?: string): string => {
   if (!dateStr) return '';
   try {
     const d = new Date(dateStr);
-    if (isNaN(d.getTime())) return dateStr;
-    const year = d.getFullYear();
-    const month = String(d.getMonth() + 1).padStart(2, '0');
-    const day = String(d.getDate()).padStart(2, '0');
+    if (isNaN(d.getTime())) return toNepaliDigits(dateStr);
+    const isoDateOnly = d.toISOString().split('T')[0];
+    const bsDate = ADToBS(isoDateOnly);
     let hours = d.getHours();
     const minutes = String(d.getMinutes()).padStart(2, '0');
     const ampm = hours >= 12 ? 'PM' : 'AM';
     hours = hours % 12;
     hours = hours ? hours : 12;
     const timeStr = `${String(hours).padStart(2, '0')}:${minutes} ${ampm}`;
-    return `${toNepaliDigits(year)}-${toNepaliDigits(month)}-${toNepaliDigits(day)} ${toNepaliDigits(timeStr)}`;
+    return `${toNepaliDigits(bsDate)} ${toNepaliDigits(timeStr)}`;
   } catch {
-    return dateStr;
+    return toNepaliDigits(dateStr);
   }
 };
 

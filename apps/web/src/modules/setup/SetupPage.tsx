@@ -22,6 +22,9 @@ import {
   CheckCircle2,
   XCircle,
   Hash,
+  Pencil,
+  KeyRound,
+  FileText,
 } from 'lucide-react';
 import {
   api,
@@ -44,12 +47,12 @@ import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { TableToolbar } from '../../components/TableToolbar';
 import { t, formatNepaliCurrency, toNepaliDigits } from '../../locales/i18n';
 
-type SetupTab = 'items' | 'finishing' | 'machines' | 'units' | 'clients' | 'staff' | 'permissions';
+type SetupTab = 'items' | 'finishing' | 'machines' | 'units' | 'page-sizes' | 'clients' | 'staff' | 'permissions';
 
-export const SetupPage: React.FC<{ section?: 'items' | 'staff' | 'permissions'; embedded?: boolean }> = ({ section, embedded = false }) => {
+export const SetupPage: React.FC<{ section?: SetupTab; embedded?: boolean }> = ({ section, embedded = false }) => {
   const [searchParams, setSearchParams] = useSearchParams();
   const urlTab = searchParams.get('tab');
-  const activeTab: SetupTab = section || (['finishing', 'machines', 'units', 'clients'].includes(urlTab || '') ? urlTab as SetupTab : 'finishing');
+  const activeTab: SetupTab = section || (['finishing', 'machines', 'units', 'page-sizes', 'clients'].includes(urlTab || '') ? urlTab as SetupTab : 'finishing');
   const handleTabChange = (tab: SetupTab) => setSearchParams({ tab });
   const queryClient = useQueryClient();
   const { user, hasPermission } = useAuth();
@@ -216,6 +219,9 @@ export const SetupPage: React.FC<{ section?: 'items' | 'staff' | 'permissions'; 
   // =================================================================
   // 2. Finishing Processes (फिनिसिङ तथा पोस्ट-प्रेस प्रक्रियाहरू)
   // =================================================================
+  // 2. Finishing Processes (फिनिसिङ तथा पोस्ट-प्रेस प्रक्रियाहरू)
+  // =================================================================
+  const [finishingSearch, setFinishingSearch] = useState('');
   const [isFinishingModalOpen, setIsFinishingModalOpen] = useState(false);
   const [finishingForm, setFinishingForm] = useState({
     title: '',
@@ -227,6 +233,16 @@ export const SetupPage: React.FC<{ section?: 'items' | 'staff' | 'permissions'; 
   const { data: finishings = [], isLoading: loadingFinishings } = useQuery({
     queryKey: ['parameters', 'finishing'],
     queryFn: () => api.getParameters('finishing'),
+  });
+
+  const filteredFinishings = finishings.filter((f) => {
+    const q = finishingSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      f.title.toLowerCase().includes(q) ||
+      f.slug.toLowerCase().includes(q) ||
+      f.uniqueIdentifier.toLowerCase().includes(q)
+    );
   });
 
   const createFinishingMutation = useMutation({
@@ -281,6 +297,7 @@ export const SetupPage: React.FC<{ section?: 'items' | 'staff' | 'permissions'; 
   // =================================================================
   // 3. Production Machines (मेशिन प्रविष्टि - setup_parameters group: machine)
   // =================================================================
+  const [machineSearch, setMachineSearch] = useState('');
   const [isMachineModalOpen, setIsMachineModalOpen] = useState(false);
   const [machineForm, setMachineForm] = useState({
     title: '',
@@ -293,6 +310,17 @@ export const SetupPage: React.FC<{ section?: 'items' | 'staff' | 'permissions'; 
   const { data: machines = [], isLoading: loadingMachines } = useQuery({
     queryKey: ['parameters', 'machine'],
     queryFn: () => api.getParameters('machine'),
+  });
+
+  const filteredMachines = machines.filter((m) => {
+    const q = machineSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      m.title.toLowerCase().includes(q) ||
+      m.slug.toLowerCase().includes(q) ||
+      m.uniqueIdentifier.toLowerCase().includes(q) ||
+      (m.detail?.model && m.detail.model.toLowerCase().includes(q))
+    );
   });
 
   const createMachineMutation = useMutation({
@@ -308,6 +336,13 @@ export const SetupPage: React.FC<{ section?: 'items' | 'staff' | 'permissions'; 
   const toggleMachineMutation = useMutation({
     mutationFn: ({ id, isActive }: { id: string; isActive: boolean }) =>
       api.updateParameter(id, { isActive }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['parameters', 'machine'] });
+    },
+  });
+
+  const deleteMachineMutation = useMutation({
+    mutationFn: (id: string) => api.deleteParameter(id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['parameters', 'machine'] });
     },
@@ -339,6 +374,8 @@ export const SetupPage: React.FC<{ section?: 'items' | 'staff' | 'permissions'; 
   // =================================================================
   // 4. Measurement Units (मापन एकाइहरू - setup_parameters group: measurement_unit)
   // =================================================================
+  const [unitSearch, setUnitSearch] = useState('');
+  const [isUnitModalOpen, setIsUnitModalOpen] = useState(false);
   const [unitForm, setUnitForm] = useState({
     title: '',
     slug: '',
@@ -351,11 +388,22 @@ export const SetupPage: React.FC<{ section?: 'items' | 'staff' | 'permissions'; 
     queryFn: () => api.getParameters('measurement_unit'),
   });
 
+  const filteredUnits = units.filter((u) => {
+    const q = unitSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      u.title.toLowerCase().includes(q) ||
+      u.slug.toLowerCase().includes(q) ||
+      u.uniqueIdentifier.toLowerCase().includes(q)
+    );
+  });
+
   const createUnitMutation = useMutation({
     mutationFn: (data: Partial<SetupParameter>) =>
       api.createParameter({ ...data, group: 'measurement_unit' }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['parameters', 'measurement_unit'] });
+      setIsUnitModalOpen(false);
       setUnitForm({ title: '', slug: '', uniqueIdentifier: '', orderby: 10 });
     },
   });
@@ -363,6 +411,13 @@ export const SetupPage: React.FC<{ section?: 'items' | 'staff' | 'permissions'; 
   const toggleUnitMutation = useMutation({
     mutationFn: ({ id, isActive }: { id: string; isActive: boolean }) =>
       api.updateParameter(id, { isActive }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['parameters', 'measurement_unit'] });
+    },
+  });
+
+  const deleteUnitMutation = useMutation({
+    mutationFn: (id: string) => api.deleteParameter(id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['parameters', 'measurement_unit'] });
     },
@@ -381,6 +436,78 @@ export const SetupPage: React.FC<{ section?: 'items' | 'staff' | 'permissions'; 
       uniqueIdentifier,
       orderby: Number(unitForm.orderby || 10),
       isActive: true,
+    });
+  };
+
+  // =================================================================
+  // 4.5 Page Sizes (कागज / पेज साइजहरू - setup_parameters group: page_size)
+  // =================================================================
+  const [pageSizeSearch, setPageSizeSearch] = useState('');
+  const [isPageSizeModalOpen, setIsPageSizeModalOpen] = useState(false);
+  const [pageSizeForm, setPageSizeForm] = useState({
+    title: '',
+    slug: '',
+    uniqueIdentifier: '',
+    dimensions: '',
+    orderby: 10,
+  });
+
+  const { data: pageSizes = [], isLoading: loadingPageSizes } = useQuery({
+    queryKey: ['parameters', 'page_size'],
+    queryFn: () => api.getParameters('page_size'),
+  });
+
+  const filteredPageSizes = pageSizes.filter((ps) => {
+    const q = pageSizeSearch.trim().toLowerCase();
+    if (!q) return true;
+    const dims = typeof ps.detail === 'object' && ps.detail?.dimensions ? String(ps.detail.dimensions).toLowerCase() : '';
+    return (
+      ps.title.toLowerCase().includes(q) ||
+      ps.slug.toLowerCase().includes(q) ||
+      ps.uniqueIdentifier.toLowerCase().includes(q) ||
+      dims.includes(q)
+    );
+  });
+
+  const createPageSizeMutation = useMutation({
+    mutationFn: (data: Partial<SetupParameter>) =>
+      api.createParameter({ ...data, group: 'page_size' }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['parameters', 'page_size'] });
+      setIsPageSizeModalOpen(false);
+      setPageSizeForm({ title: '', slug: '', uniqueIdentifier: '', dimensions: '', orderby: 10 });
+    },
+  });
+
+  const togglePageSizeMutation = useMutation({
+    mutationFn: ({ id, isActive }: { id: string; isActive: boolean }) =>
+      api.updateParameter(id, { isActive }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['parameters', 'page_size'] });
+    },
+  });
+
+  const deletePageSizeMutation = useMutation({
+    mutationFn: (id: string) => api.deleteParameter(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['parameters', 'page_size'] });
+    },
+  });
+
+  const handleCreatePageSize = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!pageSizeForm.title.trim()) return;
+    const slug = pageSizeForm.slug.trim() || pageSizeForm.title.trim().toLowerCase().replace(/[^a-zA-Z0-9]/g, '-');
+    const uniqueIdentifier =
+      pageSizeForm.uniqueIdentifier.trim() || `size_${slug.replace(/[^a-zA-Z0-9]/g, '_')}`;
+
+    createPageSizeMutation.mutate({
+      title: pageSizeForm.title.trim(),
+      slug,
+      uniqueIdentifier,
+      orderby: Number(pageSizeForm.orderby || 10),
+      isActive: true,
+      detail: pageSizeForm.dimensions.trim() ? { dimensions: pageSizeForm.dimensions.trim() } : undefined,
     });
   };
 
@@ -493,26 +620,102 @@ export const SetupPage: React.FC<{ section?: 'items' | 'staff' | 'permissions'; 
   const handleCreateStaff = (e: React.FormEvent) => {
     e.preventDefault();
     if (!staffForm.nameNepali.trim()) return;
-    if (staffForm.password.length < 10) return;
+    if (staffForm.password.length < 10) {
+      alert('पासवर्ड कम्तीमा १० अक्षरको हुनुपर्दछ');
+      return;
+    }
     createStaffMutation.mutate({
-      accountCode: staffForm.accountCode.trim() || null,
+      accountCode: staffForm.accountCode.trim() || undefined,
       username: staffForm.username.trim().toLowerCase() || undefined,
       password: staffForm.password,
       nameNepali: staffForm.nameNepali.trim(),
       phone: staffForm.phone.trim(),
       email: staffForm.email.trim() || undefined,
       departmentId: staffForm.departmentId || undefined,
-      designationNepali: staffForm.designationNepali.trim() || 'कर्मचारी',
       roleId: staffForm.roleId || undefined,
+      designationNepali: staffForm.designationNepali.trim() || undefined,
     });
   };
 
-  if (!section && urlTab === 'items') return <Navigate to="/inventory?tab=items" replace />;
+  // Edit Staff State & Mutation
+  const [editingStaff, setEditingStaff] = useState<Employee | null>(null);
+  const [editStaffForm, setEditStaffForm] = useState({
+    accountCode: '',
+    username: '',
+    nameNepali: '',
+    phone: '',
+    email: '',
+    departmentId: '',
+    designationNepali: '',
+    roleId: '',
+  });
+
+  const updateStaffMutation = useMutation({
+    mutationFn: ({ id, data }: { id: string; data: Partial<Employee> }) => api.updateEmployee(id, data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['employees'] });
+      setEditingStaff(null);
+    },
+  });
+
+  // Change Staff Password State & Mutation
+  const [changePasswordStaff, setChangePasswordStaff] = useState<Employee | null>(null);
+  const [staffNewPassword, setStaffNewPassword] = useState('');
+
+  const changeStaffPasswordMutation = useMutation({
+    mutationFn: ({ id, password }: { id: string; password: string }) => api.updateEmployee(id, { password }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['employees'] });
+      setChangePasswordStaff(null);
+      setStaffNewPassword('');
+    },
+  });
+
+  // Delete Staff Mutation
+  const deleteStaffMutation = useMutation({
+    mutationFn: (id: string) => api.deleteEmployee(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['employees'] });
+    },
+  });
+
+  const handleUpdateStaff = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingStaff || !editStaffForm.nameNepali.trim()) return;
+    updateStaffMutation.mutate({
+      id: editingStaff.id,
+      data: {
+        accountCode: editStaffForm.accountCode.trim() || undefined,
+        username: editStaffForm.username.trim().toLowerCase() || undefined,
+        nameNepali: editStaffForm.nameNepali.trim(),
+        phone: editStaffForm.phone.trim(),
+        email: editStaffForm.email.trim() || undefined,
+        departmentId: editStaffForm.departmentId || undefined,
+        roleId: editStaffForm.roleId || undefined,
+        designationNepali: editStaffForm.designationNepali.trim() || undefined,
+      },
+    });
+  };
+
+  const handleChangeStaffPassword = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!changePasswordStaff) return;
+    if (staffNewPassword.length < 10) {
+      alert('नयाँ पासवर्ड कम्तीमा १० अक्षरको हुनुपर्दछ');
+      return;
+    }
+    changeStaffPasswordMutation.mutate({
+      id: changePasswordStaff.id,
+      password: staffNewPassword,
+    });
+  };
+
+  if (!section && urlTab === 'items') return <Navigate to="/items" replace />;
   if (!section && urlTab === 'staff') return <Navigate to="/employees" replace />;
   if (!section && urlTab === 'permissions') return <Navigate to="/permissions" replace />;
   return (
     <div className="space-y-6">
-      {!embedded && <PageHeader title={section === 'staff' ? t.setup.tabs.staff : section === 'permissions' ? t.rearrangement.permissions : t.setup.title} subtitle={section === 'staff' ? t.rearrangement.employeeSubtitle : section === 'permissions' ? t.rearrangement.permissionSubtitle : t.setup.subtitle} />}
+      {!embedded && <PageHeader title={section === 'staff' ? t.setup.tabs.staff : section === 'permissions' ? t.rearrangement.permissions : section === 'page-sizes' ? 'कागज / पेज साइज व्यवस्थापन' : t.setup.title} subtitle={section === 'staff' ? t.rearrangement.employeeSubtitle : section === 'permissions' ? t.rearrangement.permissionSubtitle : section === 'page-sizes' ? 'कागजको तयारी तथा फूल सिट साइजहरूको सूची र व्यवस्थापन' : t.setup.subtitle} />}
 
       {/* Non-Admin Informational Banner */}
       {!isAdmin && (
@@ -526,7 +729,7 @@ export const SetupPage: React.FC<{ section?: 'items' | 'staff' | 'permissions'; 
       )}
 
       {!section && <div className="flex border-b border-stone-200 gap-2 overflow-x-auto">
-        {(['finishing', 'machines', 'units', 'clients'] as const).map(tab => <button key={tab} onClick={() => handleTabChange(tab)} className={activeTab === tab ? 'px-4 py-3 border-b-2 border-stone-900 font-bold' : 'px-4 py-3 text-stone-500'}>{t.setup.tabs[tab]}</button>)}
+        {(['finishing', 'machines', 'units', 'page-sizes', 'clients'] as const).map(tab => <button key={tab} onClick={() => handleTabChange(tab)} className={activeTab === tab ? 'px-4 py-3 border-b-2 border-stone-900 font-bold' : 'px-4 py-3 text-stone-500'}>{tab === 'page-sizes' ? 'कागज / पेज साइज' : t.setup.tabs[tab]}</button>)}
       </div>}
       {/* ============================================================= */}
       {/* TAB 1: ITEMS MANAGEMENT (वस्तु तथा सामग्री: SKU, ACC_CODE)     */}
@@ -681,31 +884,11 @@ export const SetupPage: React.FC<{ section?: 'items' | 'staff' | 'permissions'; 
       {/* ============================================================= */}
       {activeTab === 'finishing' && (
         <div className="space-y-4">
-          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-slate-50  p-4 rounded-none border border-slate-200 ">
-            <div>
-              <h3 className="font-bold text-slate-900  text-base">
-                {t.setup.finishing.title}
-              </h3>
-              <p className="text-xs text-slate-500 mt-0.5">
-                छपाईपछिको ल्यामिनेसन, बाइन्डिङ, क्रिजिङ, डाइ-कटिङ तथा युभी वार्निस प्रक्रियाहरू (setup_parameters)
-              </p>
-            </div>
-            <Button
-              variant="primary"
-              disabled={!isAdmin}
-              onClick={() => setIsFinishingModalOpen(true)}
-              icon={<PlusCircle size={18} />}
-              className="shrink-0"
-            >
-              {t.setup.finishing.newFinishing}
-            </Button>
-          </div>
-
           {loadingFinishings ? (
             <div className="flex justify-center py-16">
               <Loader2 className="w-8 h-8 animate-spin text-stone-600" />
             </div>
-          ) : finishings.length === 0 ? (
+          ) : filteredFinishings.length === 0 ? (
             <Card className="text-center py-16 text-slate-500">
               <Scissors className="w-10 h-10 mx-auto mb-2 text-slate-400 opacity-60" />
               <p className="text-sm font-semibold">कुनै फिनिसिङ प्रक्रिया फेला परेन।</p>
@@ -721,86 +904,109 @@ export const SetupPage: React.FC<{ section?: 'items' | 'staff' | 'permissions'; 
               )}
             </Card>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {finishings.map((f) => (
-                <Card
-                  key={f.id}
-                  className={`p-5 flex flex-col justify-between border transition-all ${
-                    f.isActive
-                      ? 'border-slate-200  hover:border-teal-500/50'
-                      : 'border-slate-200/60  opacity-70 bg-slate-100/40 '
-                  }`}
-                >
-                  <div>
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="w-10 h-10 rounded-none bg-purple-500/10 text-purple-600  flex items-center justify-center shrink-0">
-                        <Scissors className="w-5 h-5" />
-                      </div>
-                      <Badge variant={f.isActive ? 'emerald' : 'slate'}>
-                        {f.isActive ? 'सक्रिय' : 'निष्क्रिय'}
-                      </Badge>
-                    </div>
-
-                    <h4 className="font-bold text-slate-900  text-base mt-3 leading-snug">
-                      {f.title}
-                    </h4>
-
-                    <div className="mt-2 space-y-1 text-xs">
-                      <div className="flex items-center gap-1.5 text-slate-500">
-                        <span className="font-mono text-slate-400">ID:</span>
-                        <span className="font-mono font-semibold text-teal-600 ">
+            <div className="overflow-x-auto rounded-none border border-slate-200">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 text-slate-500 uppercase text-[10px] tracking-wider font-semibold border-b border-slate-200">
+                  <tr className="normal-case">
+                    <td colSpan={isAdmin ? 6 : 5} className="p-0 bg-white border-b border-slate-200">
+                      <TableToolbar
+                        search={finishingSearch}
+                        setSearch={setFinishingSearch}
+                        placeholder="फिनिसिङ प्रक्रिया, स्लग वा कोड खोज्नुहोस्..."
+                        action={
+                          <Button
+                            size="sm"
+                            variant="primary"
+                            disabled={!isAdmin}
+                            onClick={() => setIsFinishingModalOpen(true)}
+                            icon={<PlusCircle size={15} />}
+                          >
+                            {t.setup.finishing.newFinishing}
+                          </Button>
+                        }
+                      />
+                    </td>
+                  </tr>
+                  <tr>
+                    <th className="py-3 px-4">क्रम</th>
+                    <th className="py-3 px-4">{t.setup.finishing.title}</th>
+                    <th className="py-3 px-4">युनिक कोड (ID)</th>
+                    <th className="py-3 px-4">स्लग (Slug)</th>
+                    <th className="py-3 px-4 text-center">{t.common.status}</th>
+                    {isAdmin && <th className="py-3 px-4 text-center">{t.common.action}</th>}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 bg-white">
+                  {filteredFinishings.map((f) => (
+                    <tr key={f.id} className="hover:bg-slate-50/50 transition-colors">
+                      <td className="py-3 px-4 font-mono font-semibold text-slate-500">
+                        #{toNepaliDigits(f.orderby || 1)}
+                      </td>
+                      <td className="py-3 px-4 font-semibold text-slate-900">
+                        <div className="flex items-center gap-2">
+                          <span className="p-1 rounded bg-purple-50 text-purple-600 border border-purple-200">
+                            <Scissors size={14} />
+                          </span>
+                          <span>{f.title}</span>
+                        </div>
+                      </td>
+                      <td className="py-3 px-4">
+                        <span className="inline-flex items-center gap-1 font-mono font-bold text-teal-700 bg-teal-50 px-2.5 py-1 rounded-none border border-teal-200">
                           {f.uniqueIdentifier}
                         </span>
-                      </div>
-                      <div className="flex items-center gap-1.5 text-slate-500">
-                        <span className="font-mono text-slate-400">Slug:</span>
-                        <span className="font-mono text-slate-600 ">
+                      </td>
+                      <td className="py-3 px-4">
+                        <span className="inline-flex items-center gap-1 font-mono text-[11px] font-semibold text-slate-700 bg-slate-100 px-2 py-0.5 rounded">
                           {f.slug}
                         </span>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="mt-5 pt-3 border-t border-slate-100  flex items-center justify-between">
-                    <span className="text-[11px] font-mono text-slate-400">
-                      क्रम: #{toNepaliDigits(f.orderby)}
-                    </span>
-                    {isAdmin && (
-                      <div className="flex items-center gap-2">
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          disabled={toggleFinishingMutation.isPending}
-                          onClick={() =>
-                            toggleFinishingMutation.mutate({
-                              id: f.id,
-                              isActive: !f.isActive,
-                            })
-                          }
-                          className="text-xs"
-                        >
-                          {f.isActive ? (
-                            <span className="text-amber-600 hover:text-amber-700">निष्क्रिय</span>
-                          ) : (
-                            <span className="text-teal-600 hover:text-teal-700">सक्रिय</span>
-                          )}
-                        </Button>
-                        <button
-                          onClick={() => setConfirmation({
-                            title: 'प्रक्रिया हटाउनुहोस्',
-                            description: `के तपाईं '${f.title}' प्रक्रिया हटाउन निश्चित हुनुहुन्छ?`,
-                            confirmLabel: 'प्रक्रिया हटाउनुहोस्',
-                            action: () => deleteFinishingMutation.mutate(f.id),
-                          })}
-                          className="p-1.5 text-rose-500 hover:bg-rose-50  rounded-none transition-colors"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                </Card>
-              ))}
+                      </td>
+                      <td className="py-3 px-4 text-center">
+                        <Badge variant={f.isActive ? 'emerald' : 'slate'}>
+                          {f.isActive ? 'सक्रिय' : 'निष्क्रिय'}
+                        </Badge>
+                      </td>
+                      {isAdmin && (
+                        <td className="py-3 px-4 text-center">
+                          <div className="flex items-center justify-center gap-1.5">
+                            <button
+                              onClick={() =>
+                                toggleFinishingMutation.mutate({
+                                  id: f.id,
+                                  isActive: !f.isActive,
+                                })
+                              }
+                              title={f.isActive ? 'निष्क्रिय बनाउनुहोस्' : 'सक्रिय बनाउनुहोस्'}
+                              className={`p-1.5 rounded-none border transition-colors ${
+                                f.isActive
+                                  ? 'border-amber-200 text-amber-600 hover:bg-amber-50'
+                                  : 'border-teal-200 text-teal-600 hover:bg-teal-50'
+                              }`}
+                            >
+                              {f.isActive ? (
+                                <XCircle className="w-3.5 h-3.5" />
+                              ) : (
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                            <button
+                              onClick={() => setConfirmation({
+                                title: 'प्रक्रिया हटाउनुहोस्',
+                                description: `के तपाईं '${f.title}' प्रक्रिया हटाउन निश्चित हुनुहुन्छ?`,
+                                confirmLabel: 'प्रक्रिया हटाउनुहोस्',
+                                action: () => deleteFinishingMutation.mutate(f.id),
+                              })}
+                              title="मेटाउनुहोस्"
+                              className="p-1.5 rounded-none border border-rose-200 text-rose-600 hover:bg-rose-50 transition-colors"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           )}
         </div>
@@ -811,31 +1017,11 @@ export const SetupPage: React.FC<{ section?: 'items' | 'staff' | 'permissions'; 
       {/* ============================================================= */}
       {activeTab === 'machines' && (
         <div className="space-y-4">
-          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-slate-50  p-4 rounded-none border border-slate-200 ">
-            <div>
-              <h3 className="font-bold text-slate-900  text-base">
-                {t.setup.machines.title}
-              </h3>
-              <p className="text-xs text-slate-500 mt-0.5">
-                छापाखानामा प्रयोग हुने सबै अफसेट, डिजिटल, कटर, र बाइन्डिङ मेसिनहरूको सूची (setup_parameters)
-              </p>
-            </div>
-            <Button
-              variant="primary"
-              disabled={!isAdmin}
-              onClick={() => setIsMachineModalOpen(true)}
-              icon={<PlusCircle size={18} />}
-              className="shrink-0"
-            >
-              {t.setup.machines.newMachine}
-            </Button>
-          </div>
-
           {loadingMachines ? (
             <div className="flex justify-center py-16">
               <Loader2 className="w-8 h-8 animate-spin text-stone-600" />
             </div>
-          ) : machines.length === 0 ? (
+          ) : filteredMachines.length === 0 ? (
             <Card className="text-center py-16 text-slate-500">
               <Printer className="w-10 h-10 mx-auto mb-2 text-slate-400 opacity-60" />
               <p className="text-sm font-semibold">हाल कुनै मेसिन दर्ता गरिएको छैन।</p>
@@ -851,80 +1037,113 @@ export const SetupPage: React.FC<{ section?: 'items' | 'staff' | 'permissions'; 
               )}
             </Card>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {machines.map((machine) => (
-                <Card
-                  key={machine.id}
-                  className={`p-5 flex flex-col justify-between border transition-all ${
-                    machine.isActive
-                      ? 'border-slate-200  hover:border-teal-500/50'
-                      : 'border-slate-200/60  opacity-70 bg-slate-100/40 '
-                  }`}
-                >
-                  <div>
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="w-10 h-10 rounded-none bg-teal-500/10 text-teal-600  flex items-center justify-center shrink-0">
-                        <Printer className="w-5 h-5" />
-                      </div>
-                      <Badge variant={machine.isActive ? 'emerald' : 'slate'}>
-                        {machine.isActive ? t.setup.machines.active : t.setup.machines.inactive}
-                      </Badge>
-                    </div>
-                    <h4 className="font-bold text-slate-900  text-base mt-3 leading-snug">
-                      {machine.title}
-                    </h4>
-
-                    <div className="mt-2 space-y-1 text-xs text-slate-500">
-                      {machine.detail?.model && (
-                        <p className="font-mono">
-                          मोडल:{' '}
-                          <span className="text-slate-700  font-semibold">
-                            {machine.detail.model}
-                          </span>
-                        </p>
-                      )}
-                      <div className="flex items-center gap-1.5">
-                        <span className="font-mono text-slate-400">ID:</span>
-                        <span className="font-mono font-semibold text-teal-600 ">
-                          {machine.uniqueIdentifier}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        <span className="font-mono text-slate-400">Slug:</span>
-                        <span className="font-mono text-slate-600 ">
-                          {machine.slug}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="mt-5 pt-3 border-t border-slate-100  flex items-center justify-between">
-                    <span className="text-[11px] font-mono text-slate-400">
-                      क्रम: #{toNepaliDigits(machine.orderby)}
-                    </span>
-                    {isAdmin && (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        disabled={toggleMachineMutation.isPending}
-                        onClick={() =>
-                          toggleMachineMutation.mutate({
-                            id: machine.id,
-                            isActive: !machine.isActive,
-                          })
+            <div className="overflow-x-auto rounded-none border border-slate-200">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 text-slate-500 uppercase text-[10px] tracking-wider font-semibold border-b border-slate-200">
+                  <tr className="normal-case">
+                    <td colSpan={isAdmin ? 7 : 6} className="p-0 bg-white border-b border-slate-200">
+                      <TableToolbar
+                        search={machineSearch}
+                        setSearch={setMachineSearch}
+                        placeholder="मेसिनको नाम, मोडल वा कोड खोज्नुहोस्..."
+                        action={
+                          <Button
+                            size="sm"
+                            variant="primary"
+                            disabled={!isAdmin}
+                            onClick={() => setIsMachineModalOpen(true)}
+                            icon={<PlusCircle size={15} />}
+                          >
+                            {t.setup.machines.newMachine}
+                          </Button>
                         }
-                        className="text-xs"
-                      >
-                        {machine.isActive ? (
-                          <span className="text-amber-600 hover:text-amber-700">निष्क्रिय बनाउनुहोस्</span>
-                        ) : (
-                          <span className="text-teal-600 hover:text-teal-700">सक्रिय गर्नुहोस्</span>
-                        )}
-                      </Button>
-                    )}
-                  </div>
-                </Card>
-              ))}
+                      />
+                    </td>
+                  </tr>
+                  <tr>
+                    <th className="py-3 px-4">क्रम</th>
+                    <th className="py-3 px-4">{t.setup.machines.title}</th>
+                    <th className="py-3 px-4">मोडल / विवरण</th>
+                    <th className="py-3 px-4">युनिक कोड (ID)</th>
+                    <th className="py-3 px-4">स्लग (Slug)</th>
+                    <th className="py-3 px-4 text-center">{t.common.status}</th>
+                    {isAdmin && <th className="py-3 px-4 text-center">{t.common.action}</th>}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 bg-white">
+                  {filteredMachines.map((m) => (
+                    <tr key={m.id} className="hover:bg-slate-50/50 transition-colors">
+                      <td className="py-3 px-4 font-mono font-semibold text-slate-500">
+                        #{toNepaliDigits(m.orderby || 1)}
+                      </td>
+                      <td className="py-3 px-4 font-semibold text-slate-900">
+                        <div className="flex items-center gap-2">
+                          <span className="p-1 rounded bg-teal-50 text-teal-600 border border-teal-200">
+                            <Printer size={14} />
+                          </span>
+                          <span>{m.title}</span>
+                        </div>
+                      </td>
+                      <td className="py-3 px-4 text-slate-700 font-mono">
+                        {m.detail?.model || '—'}
+                      </td>
+                      <td className="py-3 px-4">
+                        <span className="inline-flex items-center gap-1 font-mono font-bold text-teal-700 bg-teal-50 px-2.5 py-1 rounded-none border border-teal-200">
+                          {m.uniqueIdentifier}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4">
+                        <span className="inline-flex items-center gap-1 font-mono text-[11px] font-semibold text-slate-700 bg-slate-100 px-2 py-0.5 rounded">
+                          {m.slug}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-center">
+                        <Badge variant={m.isActive ? 'emerald' : 'slate'}>
+                          {m.isActive ? t.setup.machines.active : t.setup.machines.inactive}
+                        </Badge>
+                      </td>
+                      {isAdmin && (
+                        <td className="py-3 px-4 text-center">
+                          <div className="flex items-center justify-center gap-1.5">
+                            <button
+                              onClick={() =>
+                                toggleMachineMutation.mutate({
+                                  id: m.id,
+                                  isActive: !m.isActive,
+                                })
+                              }
+                              title={m.isActive ? 'निष्क्रिय बनाउनुहोस्' : 'सक्रिय बनाउनुहोस्'}
+                              className={`p-1.5 rounded-none border transition-colors ${
+                                m.isActive
+                                  ? 'border-amber-200 text-amber-600 hover:bg-amber-50'
+                                  : 'border-teal-200 text-teal-600 hover:bg-teal-50'
+                              }`}
+                            >
+                              {m.isActive ? (
+                                <XCircle className="w-3.5 h-3.5" />
+                              ) : (
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                            <button
+                              onClick={() => setConfirmation({
+                                title: 'मेसिन हटाउनुहोस्',
+                                description: `के तपाईं '${m.title}' मेसिन हटाउन निश्चित हुनुहुन्छ?`,
+                                confirmLabel: 'मेसिन हटाउनुहोस्',
+                                action: () => deleteMachineMutation.mutate(m.id),
+                              })}
+                              title="मेटाउनुहोस्"
+                              className="p-1.5 rounded-none border border-rose-200 text-rose-600 hover:bg-rose-50 transition-colors"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           )}
         </div>
@@ -934,108 +1153,269 @@ export const SetupPage: React.FC<{ section?: 'items' | 'staff' | 'permissions'; 
       {/* TAB 4: MEASUREMENT UNITS (मापन एकाइहरू)                         */}
       {/* ============================================================= */}
       {activeTab === 'units' && (
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          <div className="md:col-span-2 space-y-4">
-            <h3 className="font-bold text-slate-900  text-base">
-              {t.setup.units.title}
-            </h3>
-            {loadingUnits ? (
-              <div className="flex justify-center py-16">
-                <Loader2 className="w-8 h-8 animate-spin text-teal-600" />
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {units.map((unit) => (
-                  <Card
-                    key={unit.id}
-                    className="p-4 flex items-center justify-between border border-slate-200 "
-                  >
-                    <div>
-                      <h5 className="font-bold text-slate-900  text-sm">
-                        {unit.title}
-                      </h5>
-                      <div className="text-xs text-slate-400 font-mono mt-0.5 space-y-0.5">
-                        <p>संक्षिप्त (Slug): {unit.slug}</p>
-                        <p>ID: {unit.uniqueIdentifier}</p>
-                      </div>
-                    </div>
-                    <div className="flex flex-col items-end gap-2">
-                      <Badge variant="slate">{unit.slug}</Badge>
-                      {isAdmin && (
-                        <button
-                          onClick={() =>
-                            toggleUnitMutation.mutate({
-                              id: unit.id,
-                              isActive: !unit.isActive,
-                            })
-                          }
-                          className="text-[10px] text-slate-400 hover:text-teal-600"
-                        >
-                          {unit.isActive ? 'सक्रिय' : 'बन्द'}
-                        </button>
-                      )}
-                    </div>
-                  </Card>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Add Unit Form Card */}
-          {isAdmin && (
-            <Card className="p-5 border border-slate-200  h-fit space-y-4">
-              <h4 className="font-bold text-slate-900  text-sm">
-                {t.setup.units.newUnit}
-              </h4>
-              <form onSubmit={handleCreateUnit} className="space-y-3">
-                <div>
-                  <label className="block text-xs font-medium text-slate-700  mb-1">
-                    {t.setup.units.name} *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={unitForm.title}
-                    onChange={(e) => setUnitForm({ ...unitForm, title: e.target.value })}
-                    placeholder={t.setup.units.namePlaceholder}
-                    className="w-full text-xs px-3 py-2 rounded-none bg-slate-50/70 border border-slate-200/90 text-slate-900 font-semibold placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-600/15 focus:border-teal-600 "
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-700  mb-1">
-                    {t.setup.units.abbreviation} (Slug) *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={unitForm.slug}
-                    onChange={(e) => setUnitForm({ ...unitForm, slug: e.target.value })}
-                    placeholder={t.setup.units.abbrPlaceholder}
-                    className="w-full text-xs px-3 py-2 rounded-none bg-slate-50/70 border border-slate-200/90 text-slate-900 font-semibold placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-600/15 focus:border-teal-600 "
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-700  mb-1">
-                    क्रम (Sort Order)
-                  </label>
-                  <input
-                    type="number"
-                    value={unitForm.orderby}
-                    onChange={(e) => setUnitForm({ ...unitForm, orderby: Number(e.target.value) })}
-                    className="w-full text-xs px-3 py-2 rounded-none bg-slate-50/70 border border-slate-200/90 text-slate-900 font-semibold placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-600/15 focus:border-teal-600 "
-                  />
-                </div>
+        <div className="space-y-4">
+          {loadingUnits ? (
+            <div className="flex justify-center py-16">
+              <Loader2 className="w-8 h-8 animate-spin text-stone-600" />
+            </div>
+          ) : filteredUnits.length === 0 ? (
+            <Card className="text-center py-16 text-slate-500">
+              <Ruler className="w-10 h-10 mx-auto mb-2 text-slate-400 opacity-60" />
+              <p className="text-sm font-semibold">कुनै मापन एकाइ फेला परेन।</p>
+              {isAdmin && (
                 <Button
-                  type="submit"
-                  variant="primary"
-                  className="w-full"
-                  disabled={createUnitMutation.isPending}
+                  variant="outline"
                   icon={<PlusCircle size={18} />}
+                  onClick={() => setIsUnitModalOpen(true)}
+                  className="mt-4"
                 >
-                  {t.common.add}
+                  पहिलो एकाइ थप्नुहोस्
                 </Button>
-              </form>
+              )}
             </Card>
+          ) : (
+            <div className="overflow-x-auto rounded-none border border-slate-200">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 text-slate-500 uppercase text-[10px] tracking-wider font-semibold border-b border-slate-200">
+                  <tr className="normal-case">
+                    <td colSpan={isAdmin ? 6 : 5} className="p-0 bg-white border-b border-slate-200">
+                      <TableToolbar
+                        search={unitSearch}
+                        setSearch={setUnitSearch}
+                        placeholder="मापन एकाइ, स्लग वा कोड खोज्नुहोस्..."
+                        action={
+                          <Button
+                            size="sm"
+                            variant="primary"
+                            disabled={!isAdmin}
+                            onClick={() => setIsUnitModalOpen(true)}
+                            icon={<PlusCircle size={15} />}
+                          >
+                            {t.setup.units.newUnit}
+                          </Button>
+                        }
+                      />
+                    </td>
+                  </tr>
+                  <tr>
+                    <th className="py-3 px-4">क्रम</th>
+                    <th className="py-3 px-4">{t.setup.units.name}</th>
+                    <th className="py-3 px-4">{t.setup.units.abbreviation} (Slug / संकेत)</th>
+                    <th className="py-3 px-4">युनिक कोड (ID)</th>
+                    <th className="py-3 px-4 text-center">{t.common.status}</th>
+                    {isAdmin && <th className="py-3 px-4 text-center">{t.common.action}</th>}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 bg-white">
+                  {filteredUnits.map((u) => (
+                    <tr key={u.id} className="hover:bg-slate-50/50 transition-colors">
+                      <td className="py-3 px-4 font-mono font-semibold text-slate-500">
+                        #{toNepaliDigits(u.orderby || 1)}
+                      </td>
+                      <td className="py-3 px-4 font-semibold text-slate-900">
+                        <div className="flex items-center gap-2">
+                          <span className="p-1 rounded bg-blue-50 text-blue-600 border border-blue-200">
+                            <Ruler size={14} />
+                          </span>
+                          <span>{u.title}</span>
+                        </div>
+                      </td>
+                      <td className="py-3 px-4 font-mono">
+                        <Badge variant="slate">{u.slug}</Badge>
+                      </td>
+                      <td className="py-3 px-4">
+                        <span className="inline-flex items-center gap-1 font-mono font-bold text-teal-700 bg-teal-50 px-2.5 py-1 rounded-none border border-teal-200">
+                          {u.uniqueIdentifier}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-center">
+                        <Badge variant={u.isActive ? 'emerald' : 'slate'}>
+                          {u.isActive ? 'सक्रिय' : 'निष्क्रिय'}
+                        </Badge>
+                      </td>
+                      {isAdmin && (
+                        <td className="py-3 px-4 text-center">
+                          <div className="flex items-center justify-center gap-1.5">
+                            <button
+                              onClick={() =>
+                                toggleUnitMutation.mutate({
+                                  id: u.id,
+                                  isActive: !u.isActive,
+                                })
+                              }
+                              title={u.isActive ? 'निष्क्रिय बनाउनुहोस्' : 'सक्रिय बनाउनुहोस्'}
+                              className={`p-1.5 rounded-none border transition-colors ${
+                                u.isActive
+                                  ? 'border-amber-200 text-amber-600 hover:bg-amber-50'
+                                  : 'border-teal-200 text-teal-600 hover:bg-teal-50'
+                              }`}
+                            >
+                              {u.isActive ? (
+                                <XCircle className="w-3.5 h-3.5" />
+                              ) : (
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                            <button
+                              onClick={() => setConfirmation({
+                                title: 'एकाइ हटाउनुहोस्',
+                                description: `के तपाईं '${u.title}' एकाइ हटाउन निश्चित हुनुहुन्छ?`,
+                                confirmLabel: 'एकाइ हटाउनुहोस्',
+                                action: () => deleteUnitMutation.mutate(u.id),
+                              })}
+                              title="मेटाउनुहोस्"
+                              className="p-1.5 rounded-none border border-rose-200 text-rose-600 hover:bg-rose-50 transition-colors"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ============================================================= */}
+      {/* TAB 4.5: PAGE SIZES (कागज / पेज साइजहरू)                         */}
+      {/* ============================================================= */}
+      {activeTab === 'page-sizes' && (
+        <div className="space-y-4">
+          {loadingPageSizes ? (
+            <div className="flex justify-center py-16">
+              <Loader2 className="w-8 h-8 animate-spin text-stone-600" />
+            </div>
+          ) : filteredPageSizes.length === 0 ? (
+            <Card className="text-center py-16 text-slate-500">
+              <FileText className="w-10 h-10 mx-auto mb-2 text-slate-400 opacity-60" />
+              <p className="text-sm font-semibold">कुनै पेज साइज फेला परेन।</p>
+              {isAdmin && (
+                <Button
+                  variant="outline"
+                  icon={<PlusCircle size={18} />}
+                  onClick={() => setIsPageSizeModalOpen(true)}
+                  className="mt-4"
+                >
+                  नयाँ पेज साइज थप्नुहोस्
+                </Button>
+              )}
+            </Card>
+          ) : (
+            <div className="overflow-x-auto rounded-none border border-slate-200">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 text-slate-500 uppercase text-[10px] tracking-wider font-semibold border-b border-slate-200">
+                  <tr className="normal-case">
+                    <td colSpan={isAdmin ? 7 : 6} className="p-0 bg-white border-b border-slate-200">
+                      <TableToolbar
+                        search={pageSizeSearch}
+                        setSearch={setPageSizeSearch}
+                        placeholder="पेज साइजको नाम, नाप वा कोड खोज्नुहोस्..."
+                        action={
+                          <Button
+                            size="sm"
+                            variant="primary"
+                            disabled={!isAdmin}
+                            onClick={() => setIsPageSizeModalOpen(true)}
+                            icon={<PlusCircle size={15} />}
+                          >
+                            नयाँ पेज साइज थप्नुहोस्
+                          </Button>
+                        }
+                      />
+                    </td>
+                  </tr>
+                  <tr>
+                    <th className="py-3 px-4">क्रम</th>
+                    <th className="py-3 px-4">साइजको नाम</th>
+                    <th className="py-3 px-4">आयाम / नाप (Dimensions)</th>
+                    <th className="py-3 px-4">स्लग (Slug)</th>
+                    <th className="py-3 px-4">युनिक कोड (ID)</th>
+                    <th className="py-3 px-4 text-center">{t.common.status}</th>
+                    {isAdmin && <th className="py-3 px-4 text-center">{t.common.action}</th>}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 bg-white">
+                  {filteredPageSizes.map((ps) => {
+                    const dims = typeof ps.detail === 'object' && ps.detail?.dimensions ? String(ps.detail.dimensions) : '—';
+                    return (
+                      <tr key={ps.id} className="hover:bg-slate-50/50 transition-colors">
+                        <td className="py-3 px-4 font-mono font-semibold text-slate-500">
+                          #{toNepaliDigits(ps.orderby || 1)}
+                        </td>
+                        <td className="py-3 px-4 font-semibold text-slate-900">
+                          <div className="flex items-center gap-2">
+                            <span className="p-1 rounded bg-amber-50 text-amber-700 border border-amber-200">
+                              <FileText size={14} />
+                            </span>
+                            <span>{ps.title}</span>
+                          </div>
+                        </td>
+                        <td className="py-3 px-4 font-mono font-semibold text-stone-700">
+                          <Badge variant="blue">{dims}</Badge>
+                        </td>
+                        <td className="py-3 px-4 font-mono">
+                          <Badge variant="slate">{ps.slug}</Badge>
+                        </td>
+                        <td className="py-3 px-4">
+                          <span className="inline-flex items-center gap-1 font-mono font-bold text-teal-700 bg-teal-50 px-2.5 py-1 rounded-none border border-teal-200">
+                            {ps.uniqueIdentifier}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 text-center">
+                          <Badge variant={ps.isActive ? 'emerald' : 'slate'}>
+                            {ps.isActive ? 'सक्रिय' : 'निष्क्रिय'}
+                          </Badge>
+                        </td>
+                        {isAdmin && (
+                          <td className="py-3 px-4 text-center">
+                            <div className="flex items-center justify-center gap-1.5">
+                              <button
+                                onClick={() =>
+                                  togglePageSizeMutation.mutate({
+                                    id: ps.id,
+                                    isActive: !ps.isActive,
+                                  })
+                                }
+                                title={ps.isActive ? 'निष्क्रिय बनाउनुहोस्' : 'सक्रिय बनाउनुहोस्'}
+                                className={`p-1.5 rounded-none border transition-colors ${
+                                  ps.isActive
+                                    ? 'border-amber-200 text-amber-600 hover:bg-amber-50'
+                                    : 'border-teal-200 text-teal-600 hover:bg-teal-50'
+                                }`}
+                              >
+                                {ps.isActive ? (
+                                  <XCircle className="w-3.5 h-3.5" />
+                                ) : (
+                                  <CheckCircle2 className="w-3.5 h-3.5" />
+                                )}
+                              </button>
+                              <button
+                                onClick={() =>
+                                  setConfirmation({
+                                    title: 'पेज साइज हटाउनुहोस्',
+                                    description: `के तपाईं '${ps.title}' पेज साइज हटाउन निश्चित हुनुहुन्छ?`,
+                                    confirmLabel: 'पेज साइज हटाउनुहोस्',
+                                    action: () => deletePageSizeMutation.mutate(ps.id),
+                                  })
+                                }
+                                title="मेटाउनुहोस्"
+                                className="p-1.5 rounded-none border border-rose-200 text-rose-600 hover:bg-rose-50 transition-colors"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </td>
+                        )}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           )}
         </div>
       )}
@@ -1152,7 +1532,7 @@ export const SetupPage: React.FC<{ section?: 'items' | 'staff' | 'permissions'; 
             <div className="overflow-x-auto rounded-none border border-slate-200 ">
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-50  text-slate-500 uppercase text-[10px] tracking-wider font-semibold border-b border-slate-200 ">
-                  <tr className="normal-case"><td colSpan={7} className="p-0 bg-white border-b border-slate-200"><TableToolbar search={staffSearch} setSearch={setStaffSearch} placeholder="कर्मचारी कोड, नाम, भूमिका वा फोन खोज्नुहोस्..." filters={<select value={staffDepartmentFilter} onChange={event => setStaffDepartmentFilter(event.target.value)} className="h-6 bg-transparent text-xs focus:outline-none"><option value="all">सबै विभाग</option>{departments.map(department => <option key={department.id} value={department.id}>{department.nameNepali}</option>)}</select>} action={<Button size="sm" variant="primary" disabled={!isAdmin} onClick={() => setIsStaffModalOpen(true)} icon={<PlusCircle size={15} />}>{t.setup.staff.newStaff}</Button>} /></td></tr>
+                  <tr className="normal-case"><td colSpan={isAdmin ? 8 : 7} className="p-0 bg-white border-b border-slate-200"><TableToolbar search={staffSearch} setSearch={setStaffSearch} placeholder="कर्मचारी कोड, नाम, भूमिका वा फोन खोज्नुहोस्..." filters={<select value={staffDepartmentFilter} onChange={event => setStaffDepartmentFilter(event.target.value)} className="h-6 bg-transparent text-xs focus:outline-none"><option value="all">सबै विभाग</option>{departments.map(department => <option key={department.id} value={department.id}>{department.nameNepali}</option>)}</select>} action={<Button size="sm" variant="primary" disabled={!isAdmin} onClick={() => setIsStaffModalOpen(true)} icon={<PlusCircle size={15} />}>{t.setup.staff.newStaff}</Button>} /></td></tr>
                   <tr>
                     <th className="py-3 px-4">{t.setup.staff.code}</th>
                     <th className="py-3 px-4">{t.rearrangement.accountCode}</th>
@@ -1161,6 +1541,7 @@ export const SetupPage: React.FC<{ section?: 'items' | 'staff' | 'permissions'; 
                     <th className="py-3 px-4">{t.setup.staff.role}</th>
                     <th className="py-3 px-4">{t.setup.staff.designation}</th>
                     <th className="py-3 px-4">{t.setup.staff.phone}</th>
+                    {isAdmin && <th className="py-3 px-4 text-center">{t.common.action}</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100  bg-white ">
@@ -1207,6 +1588,53 @@ export const SetupPage: React.FC<{ section?: 'items' | 'staff' | 'permissions'; 
                       <td className="py-3 px-4 font-mono text-slate-600 ">
                         {emp.phone || '—'}
                       </td>
+                      {isAdmin && (
+                        <td className="py-3 px-4 text-center">
+                          <div className="flex items-center justify-center gap-1.5">
+                            <button
+                              onClick={() => {
+                                setChangePasswordStaff(emp);
+                                setStaffNewPassword('');
+                              }}
+                              title="पासवर्ड परिवर्तन गर्नुहोस्"
+                              className="p-1.5 rounded-none border border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition-colors"
+                            >
+                              <KeyRound className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              onClick={() => {
+                                setEditingStaff(emp);
+                                setEditStaffForm({
+                                  accountCode: emp.accountCode || '',
+                                  username: emp.username || '',
+                                  nameNepali: emp.nameNepali || '',
+                                  phone: emp.phone || '',
+                                  email: emp.email || '',
+                                  departmentId: emp.departmentId || '',
+                                  designationNepali: emp.designationNepali || '',
+                                  roleId: emp.roleId || '',
+                                });
+                              }}
+                              title="सम्पादन गर्नुहोस्"
+                              className="p-1.5 rounded-none border border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition-colors"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              onClick={() => setConfirmation({
+                                title: 'कर्मचारी हटाउनुहोस्',
+                                description: `के तपाईं '${emp.nameNepali}' लाई कर्मचारी सूचीबाट हटाउन निश्चित हुनुहुन्छ?`,
+                                confirmLabel: 'कर्मचारी हटाउनुहोस्',
+                                action: () => deleteStaffMutation.mutate(emp.id),
+                              })}
+                              title="मेटाउनुहोस्"
+                              className="p-1.5 rounded-none border border-rose-200 text-rose-600 hover:bg-rose-50 transition-colors"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      )}
                     </tr>
                   ))}
                 </tbody>
@@ -1373,17 +1801,6 @@ export const SetupPage: React.FC<{ section?: 'items' | 'staff' | 'permissions'; 
                 value={itemForm.sku}
                 onChange={(e) => setItemForm({ ...itemForm, sku: e.target.value })}
                 placeholder={t.setup.items.skuPlaceholder}
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">पासवर्ड *</label>
-              <Input
-                required
-                type="password"
-                minLength={10}
-                value={staffForm.password}
-                onChange={(e) => setStaffForm({ ...staffForm, password: e.target.value })}
-                placeholder="कम्तीमा १० अक्षर"
               />
             </div>
             <div>
@@ -1646,6 +2063,174 @@ export const SetupPage: React.FC<{ section?: 'items' | 'staff' | 'permissions'; 
       </Modal>
 
       {/* ============================================================= */}
+      {/* MODAL: ADD MEASUREMENT UNIT (मापन एकाइ थप्नुहोस्)             */}
+      {/* ============================================================= */}
+      <Modal
+        isOpen={isUnitModalOpen}
+        onClose={() => setIsUnitModalOpen(false)}
+        title={t.setup.units.newUnit}
+      >
+        <form onSubmit={handleCreateUnit} className="space-y-3.5">
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              {t.setup.units.name} *
+            </label>
+            <Input
+              required
+              value={unitForm.title}
+              onChange={(e) => setUnitForm({ ...unitForm, title: e.target.value })}
+              placeholder={t.setup.units.namePlaceholder}
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                {t.setup.units.abbreviation} (Slug / संकेत) *
+              </label>
+              <Input
+                required
+                value={unitForm.slug}
+                onChange={(e) => setUnitForm({ ...unitForm, slug: e.target.value })}
+                placeholder="उदा. ream, pcs, kg"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                युनिक कोड (Unique Identifier)
+              </label>
+              <Input
+                value={unitForm.uniqueIdentifier}
+                onChange={(e) =>
+                  setUnitForm({ ...unitForm, uniqueIdentifier: e.target.value })
+                }
+                placeholder="उदा. unit_ream"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              क्रम (Orderby)
+            </label>
+            <Input
+              type="number"
+              value={unitForm.orderby}
+              onChange={(e) =>
+                setUnitForm({ ...unitForm, orderby: Number(e.target.value) })
+              }
+            />
+          </div>
+
+          <div className="flex justify-end gap-3 pt-4 border-t border-slate-100">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setIsUnitModalOpen(false)}
+            >
+              {t.common.cancel}
+            </Button>
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={createUnitMutation.isPending}
+            >
+              {createUnitMutation.isPending ? t.common.loading : t.common.save}
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* ============================================================= */}
+      {/* MODAL 3.5: ADD PAGE SIZE (नयाँ कागज / पेज साइज दर्ता)         */}
+      {/* ============================================================= */}
+      <Modal
+        isOpen={isPageSizeModalOpen}
+        onClose={() => setIsPageSizeModalOpen(false)}
+        title="नयाँ कागज / पेज साइज दर्ता"
+      >
+        <form onSubmit={handleCreatePageSize} className="space-y-3.5">
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              साइजको नाम *
+            </label>
+            <Input
+              required
+              value={pageSizeForm.title}
+              onChange={(e) => setPageSizeForm({ ...pageSizeForm, title: e.target.value })}
+              placeholder="उदा: A4, 1/4 डेमी, 12x18 in"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              आयाम / नाप (Dimensions)
+            </label>
+            <Input
+              value={pageSizeForm.dimensions}
+              onChange={(e) => setPageSizeForm({ ...pageSizeForm, dimensions: e.target.value })}
+              placeholder="उदा: 210 x 297 mm, 17.5 x 22 in"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                स्लग (Slug / संकेत)
+              </label>
+              <Input
+                value={pageSizeForm.slug}
+                onChange={(e) => setPageSizeForm({ ...pageSizeForm, slug: e.target.value })}
+                placeholder="उदा: a4, 1-4-demmi"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                युनिक कोड (Unique Identifier)
+              </label>
+              <Input
+                value={pageSizeForm.uniqueIdentifier}
+                onChange={(e) =>
+                  setPageSizeForm({ ...pageSizeForm, uniqueIdentifier: e.target.value })
+                }
+                placeholder="उदा: size_a4"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              क्रम (Orderby)
+            </label>
+            <Input
+              type="number"
+              value={pageSizeForm.orderby}
+              onChange={(e) =>
+                setPageSizeForm({ ...pageSizeForm, orderby: Number(e.target.value) })
+              }
+            />
+          </div>
+
+          <div className="flex justify-end gap-3 pt-4 border-t border-slate-100">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setIsPageSizeModalOpen(false)}
+            >
+              {t.common.cancel}
+            </Button>
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={createPageSizeMutation.isPending}
+            >
+              {createPageSizeMutation.isPending ? t.common.loading : t.common.save}
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* ============================================================= */}
       {/* MODAL 4: ADD CLIENT / CUSTOMER                                */}
       {/* ============================================================= */}
       <Modal
@@ -1752,10 +2337,15 @@ export const SetupPage: React.FC<{ section?: 'items' | 'staff' | 'permissions'; 
         title={t.setup.staff.newStaff}
       >
         <form onSubmit={handleCreateStaff} className="space-y-3.5">
-          <Input label={t.rearrangement.accountCode} value={staffForm.accountCode} maxLength={100}
-            onChange={(e) => setStaffForm({ ...staffForm, accountCode: e.target.value })} />
+          <Input
+            label={t.rearrangement.accountCode}
+            value={staffForm.accountCode}
+            maxLength={100}
+            onChange={(e) => setStaffForm({ ...staffForm, accountCode: e.target.value })}
+            placeholder="उदा. ACC-EMP-01"
+          />
           <div>
-            <label className="block text-xs font-semibold text-slate-700  mb-1">
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
               {t.setup.staff.name} *
             </label>
             <Input
@@ -1779,6 +2369,22 @@ export const SetupPage: React.FC<{ section?: 'items' | 'staff' | 'permissions'; 
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
+                पासवर्ड *
+              </label>
+              <Input
+                required
+                type="password"
+                minLength={10}
+                value={staffForm.password}
+                onChange={(e) => setStaffForm({ ...staffForm, password: e.target.value })}
+                placeholder="कम्तीमा १० अक्षर"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
                 {t.setup.staff.phone} *
               </label>
               <Input
@@ -1788,23 +2394,22 @@ export const SetupPage: React.FC<{ section?: 'items' | 'staff' | 'permissions'; 
                 placeholder="उदा. ९८४१२३४५६७"
               />
             </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
-              {t.setup.staff.email}
-            </label>
-            <Input
-              type="email"
-              value={staffForm.email}
-              onChange={(e) => setStaffForm({ ...staffForm, email: e.target.value })}
-              placeholder="staff@printflow.local"
-            />
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                {t.setup.staff.email}
+              </label>
+              <Input
+                type="email"
+                value={staffForm.email}
+                onChange={(e) => setStaffForm({ ...staffForm, email: e.target.value })}
+                placeholder="staff@printflow.local"
+              />
+            </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-semibold text-slate-700  mb-1">
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
                 {t.setup.staff.department}
               </label>
               <Select
@@ -1817,7 +2422,7 @@ export const SetupPage: React.FC<{ section?: 'items' | 'staff' | 'permissions'; 
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-700  mb-1">
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
                 {t.setup.staff.role} *
               </label>
               <Select
@@ -1833,7 +2438,7 @@ export const SetupPage: React.FC<{ section?: 'items' | 'staff' | 'permissions'; 
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700  mb-1">
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
               {t.setup.staff.designation} *
             </label>
             <Input
@@ -1844,7 +2449,7 @@ export const SetupPage: React.FC<{ section?: 'items' | 'staff' | 'permissions'; 
             />
           </div>
 
-          <div className="flex justify-end gap-3 pt-4 border-t border-slate-100 ">
+          <div className="flex justify-end gap-3 pt-4 border-t border-slate-100">
             <Button
               type="button"
               variant="outline"
@@ -1862,12 +2467,190 @@ export const SetupPage: React.FC<{ section?: 'items' | 'staff' | 'permissions'; 
           </div>
         </form>
       </Modal>
+
+      {/* ============================================================= */}
+      {/* MODAL: EDIT STAFF / EMPLOYEE (ADMIN ONLY)                     */}
+      {/* ============================================================= */}
+      <Modal
+        isOpen={!!editingStaff}
+        onClose={() => setEditingStaff(null)}
+        title="कर्मचारी विवरण सम्पादन गर्नुहोस्"
+      >
+        <form onSubmit={handleUpdateStaff} className="space-y-3.5">
+          <Input
+            label={t.rearrangement.accountCode}
+            value={editStaffForm.accountCode}
+            maxLength={100}
+            onChange={(e) => setEditStaffForm({ ...editStaffForm, accountCode: e.target.value })}
+            placeholder="उदा. ACC-EMP-01"
+          />
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              {t.setup.staff.name} *
+            </label>
+            <Input
+              required
+              value={editStaffForm.nameNepali}
+              onChange={(e) => setEditStaffForm({ ...editStaffForm, nameNepali: e.target.value })}
+              placeholder="उदा. दीपक महर्जन"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                प्रयोगकर्ता नाम (Username)
+              </label>
+              <Input
+                value={editStaffForm.username}
+                onChange={(e) => setEditStaffForm({ ...editStaffForm, username: e.target.value })}
+                placeholder="उदा. deepak"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                {t.setup.staff.phone} *
+              </label>
+              <Input
+                required
+                value={editStaffForm.phone}
+                onChange={(e) => setEditStaffForm({ ...editStaffForm, phone: e.target.value })}
+                placeholder="उदा. ९८४१२३४५६७"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              {t.setup.staff.email}
+            </label>
+            <Input
+              type="email"
+              value={editStaffForm.email}
+              onChange={(e) => setEditStaffForm({ ...editStaffForm, email: e.target.value })}
+              placeholder="staff@printflow.local"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                {t.setup.staff.department}
+              </label>
+              <Select
+                value={editStaffForm.departmentId}
+                onChange={(e) => setEditStaffForm({ ...editStaffForm, departmentId: e.target.value })}
+                options={[
+                  { value: '', label: 'विभाग छान्नुहोस्' },
+                  ...departments.map((d) => ({ value: d.id, label: d.nameNepali })),
+                ]}
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                {t.setup.staff.role}
+              </label>
+              <Select
+                value={editStaffForm.roleId}
+                onChange={(e) => setEditStaffForm({ ...editStaffForm, roleId: e.target.value })}
+                options={[
+                  { value: '', label: 'भूमिका छान्नुहोस्' },
+                  ...roles.map((role) => ({ value: role.id, label: `${role.nameNepali} (${role.code})` })),
+                ]}
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              {t.setup.staff.designation}
+            </label>
+            <Input
+              value={editStaffForm.designationNepali}
+              onChange={(e) => setEditStaffForm({ ...editStaffForm, designationNepali: e.target.value })}
+              placeholder="उदा. वरिष्ठ अफसेट अपरेटर"
+            />
+          </div>
+
+          <div className="flex justify-end gap-3 pt-4 border-t border-slate-100">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setEditingStaff(null)}
+            >
+              {t.common.cancel}
+            </Button>
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={updateStaffMutation.isPending}
+            >
+              {updateStaffMutation.isPending ? t.common.loading : t.common.save}
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* ============================================================= */}
+      {/* MODAL: CHANGE STAFF PASSWORD (ADMIN ONLY)                     */}
+      {/* ============================================================= */}
+      <Modal
+        isOpen={!!changePasswordStaff}
+        onClose={() => {
+          setChangePasswordStaff(null);
+          setStaffNewPassword('');
+        }}
+        title="कर्मचारीको पासवर्ड परिवर्तन"
+      >
+        <form onSubmit={handleChangeStaffPassword} className="space-y-4">
+          <div className="bg-slate-50 p-3 rounded-none border border-slate-200 text-xs text-slate-700">
+            कर्मचारी: <strong>{changePasswordStaff?.nameNepali}</strong> ({changePasswordStaff?.employeeCode})
+            {changePasswordStaff?.username && <span> - @{changePasswordStaff.username}</span>}
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              नयाँ पासवर्ड *
+            </label>
+            <Input
+              required
+              type="password"
+              minLength={10}
+              value={staffNewPassword}
+              onChange={(e) => setStaffNewPassword(e.target.value)}
+              placeholder="कम्तीमा १० अक्षरको नयाँ पासवर्ड"
+            />
+            <p className="text-[11px] text-slate-500 mt-1">पासवर्ड कम्तीमा १० अक्षर लामो हुनुपर्दछ।</p>
+          </div>
+
+          <div className="flex justify-end gap-3 pt-4 border-t border-slate-100">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setChangePasswordStaff(null);
+                setStaffNewPassword('');
+              }}
+            >
+              {t.common.cancel}
+            </Button>
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={changeStaffPasswordMutation.isPending}
+            >
+              {changeStaffPasswordMutation.isPending ? t.common.loading : 'पासवर्ड बदल्नुहोस्'}
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
       <ConfirmDialog
         isOpen={!!confirmation}
         title={confirmation?.title || ''}
         description={confirmation?.description || ''}
         confirmLabel={confirmation?.confirmLabel || 'जारी राख्नुहोस्'}
-        isPending={deleteItemMutation.isPending || deleteFinishingMutation.isPending || resetPermissionsMutation.isPending}
+        isPending={deleteItemMutation.isPending || deleteFinishingMutation.isPending || deleteMachineMutation.isPending || deleteUnitMutation.isPending || deleteStaffMutation.isPending || resetPermissionsMutation.isPending}
         onClose={() => setConfirmation(null)}
         onConfirm={() => {
           confirmation?.action();

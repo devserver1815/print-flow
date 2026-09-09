@@ -30,4 +30,12 @@ export class AuthController {
   public logout = async (req: Request, res: Response) => {
     return sendSuccess(res, { loggedOut: true }, 'लगआउट सम्पन्न भयो', 200);
   };
+
+  public changePassword = async (req: Request, res: Response) => {
+    try {
+      if (!req.user?.id) return sendError(res, 'Authentication required', 401);
+      await this.authService.changePassword(req.user.id, req.body.currentPassword, req.body.newPassword);
+      return sendSuccess(res, null, 'Password changed successfully');
+    } catch (err: any) { return sendError(res, err.message || 'Password change failed', 400); }
+  };
 }

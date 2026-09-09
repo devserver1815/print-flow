@@ -13,6 +13,7 @@ export interface TableProps<T> {
   emptyMessage?: string;
   loading?: boolean;
   toolbar?: React.ReactNode;
+  onRowClick?: (row: T) => void;
 }
 
 export function Table<T>({
@@ -22,6 +23,7 @@ export function Table<T>({
   emptyMessage = 'कुनै विवरण फेला परेन',
   loading = false,
   toolbar,
+  onRowClick,
 }: TableProps<T>) {
   return (
     <div className="w-full overflow-x-auto rounded-none border border-stone-200 bg-white shadow-xs">
@@ -59,7 +61,8 @@ export function Table<T>({
             data.map((row) => (
               <tr
                 key={keyExtractor(row)}
-                className="hover:bg-stone-50/80 transition-colors"
+                onClick={() => onRowClick?.(row)}
+                className={`transition-colors hover:bg-stone-50/80 ${onRowClick ? 'cursor-pointer' : ''}`}
               >
                 {columns.map((col, idx) => (
                   <td key={idx} className={`px-3 py-2 text-stone-800 ${col.className || ''}`}>

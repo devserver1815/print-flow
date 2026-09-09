@@ -84,6 +84,16 @@ export class AuthService {
     return this.toSession(employee, await this.getPermissionsForRole(employee.roleRecord.code));
   }
 
+  public async changePassword(userId: string, currentPassword: string, newPassword: string): Promise<void> {
+    requireDatabase();
+    if (!currentPassword || !newPassword) throw new Error('Current and new passwords are required');
+    const repo = AppDataSource.getRepository(EmployeeEntity);
+    const employee = await repo.createQueryBuilder('employee').addSelect('employee.passwordHash').where('employee.id = :id', { id: userId }).getOne();
+    if (!employee || !employee.passwordHash || !this.verifyPassword(currentPassword, employee.passwordHash)) throw new Error('Current password is invalid');
+    employee.passwordHash = this.hashPassword(newPassword);
+    await repo.save(employee);
+  }
+
   private toSession(employee: EmployeeEntity, permissions: string[]) {
     return {
       id: employee.id, username: employee.username, employeeCode: employee.employeeCode,

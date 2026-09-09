@@ -11,12 +11,9 @@ router.get('/orders/:id/activities', (req, res) => printOpsController.getOrderAc
 router.post('/orders/:id/activities', (req, res) => printOpsController.addOrderNote(req, res));
 router.patch('/orders/:id/status', (req, res) => printOpsController.updateOrderStatus(req, res));
 router.patch('/orders/:id/ownership', (req, res) => printOpsController.takeOrderOwnership(req, res));
+router.patch('/orders/:id/assignment', (req, res) => printOpsController.assignOrder(req, res));
 router.delete('/orders/:id/ownership', (req, res) => printOpsController.dropOrderOwnership(req, res));
 router.patch('/orders/:id/department', (req, res) => printOpsController.moveOrderToDepartment(req, res));
-
-// Inventory routes
-router.get('/inventory', (req, res) => printOpsController.getPaperStocks(req, res));
-router.post('/inventory', (req, res) => printOpsController.createPaperStock(req, res));
 
 // Drafted Lists routes (unrecorded customers & products)
 router.get('/drafted-lists', (req, res) => printOpsController.getDraftedLists(req, res));

@@ -1,16 +1,17 @@
+import crypto from 'crypto';
 import { AppDataSource, isDatabaseConnected } from '../../database/data-source';
 import { JobOrderEntity, JobOrderStage } from './job-order.entity';
-import { PaperStockEntity } from './paper-stock.entity';
 import { OrderActivityEntity } from './order-activity.entity';
 import { WorkflowTemplateEntity } from '../settings/workflow-template.entity';
 import { DraftedListEntity, DraftedItemType } from './drafted-list.entity';
 import { AuthUser } from '../../middlewares/auth.middleware';
+import { EmployeeEntity } from '../payroll/employee.entity';
+import { ADToBS } from 'bikram-sambat-js';
 
 const isValidUuid = (val?: string): boolean =>
   typeof val === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val);
 
 let fallbackOrders: JobOrderEntity[] = [];
-let fallbackStocks: PaperStockEntity[] = [];
 let fallbackDraftedLists: DraftedListEntity[] = [];
 
 export class PrintOpsService {
@@ -44,7 +45,7 @@ export class PrintOpsService {
     if (isDatabaseConnected) {
       const repo = AppDataSource.getRepository(JobOrderEntity);
       return repo.find({
-        relations: ['orderType', 'customer', 'assignedToEmployee'],
+        relations: ['orderType', 'customer', 'assignedToEmployee', 'workflowTemplate', 'workflowTemplate.steps', 'workflowTemplate.steps.department'],
         order: { createdAt: 'DESC' },
       });
     }
@@ -58,7 +59,7 @@ export class PrintOpsService {
       if (isUuid) {
         return repo.findOne({
           where: { id: identifier },
-          relations: ['orderType', 'customer', 'assignedToEmployee', 'workflowTemplate'],
+          relations: ['orderType', 'customer', 'assignedToEmployee', 'workflowTemplate', 'workflowTemplate.steps', 'workflowTemplate.steps.department'],
         });
       }
       return repo.findOne({
@@ -66,7 +67,7 @@ export class PrintOpsService {
           { orderNumber: identifier },
           { trackingCode: identifier },
         ],
-        relations: ['orderType', 'customer', 'assignedToEmployee', 'workflowTemplate'],
+        relations: ['orderType', 'customer', 'assignedToEmployee', 'workflowTemplate', 'workflowTemplate.steps', 'workflowTemplate.steps.department'],
       });
     }
     throw new Error('Database connection is unavailable');
@@ -74,17 +75,24 @@ export class PrintOpsService {
 
   async createOrder(data: Partial<JobOrderEntity>, user?: AuthUser): Promise<JobOrderEntity> {
     const orderNumber = `PF-२०८१-${Math.floor(100 + Math.random() * 900)}`;
-    const trackingCode = `TRK-${Date.now().toString(36).toUpperCase()}-${Math.floor(1000 + Math.random() * 9000)}`;
+    const trackingCode = `TRK-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
 
     if (isDatabaseConnected) {
       const repo = AppDataSource.getRepository(JobOrderEntity);
       const activityRepo = AppDataSource.getRepository(OrderActivityEntity);
+
+      // Determine initial department from customWorkflowStages or workflowTemplate if provided
+      let initialDept = data.currentDepartmentCode || 'design';
+      if (data.customWorkflowStages && Array.isArray(data.customWorkflowStages) && data.customWorkflowStages.length > 0) {
+        initialDept = data.customWorkflowStages[0].departmentCode || initialDept;
+      }
 
       const newOrder = repo.create({
         orderNumber,
         trackingCode,
         orderTypeId: data.orderTypeId || undefined,
         workflowTemplateId: data.workflowTemplateId || undefined,
+        customWorkflowStages: data.customWorkflowStages || undefined,
         customerId: data.customerId || undefined,
         jobTitle: data.jobTitle || 'शीर्षकविहीन जब',
         customerName: data.customerName || 'अज्ञात ग्राहक',
@@ -92,10 +100,10 @@ export class PrintOpsService {
         paperType: data.paperType || '१०० जीएसएम आर्ट पेपर',
         quantity: data.quantity || 1000,
         stage: (data.stage as JobOrderStage) || 'नयाँ',
-        currentDepartmentCode: data.currentDepartmentCode || 'design',
+        currentDepartmentCode: initialDept,
         status: data.status || 'open',
         priority: (data.priority as any) || 'standard',
-        deliveryDate: data.deliveryDate || new Date().toISOString().split('T')[0],
+        deliveryDate: data.deliveryDate || ADToBS(new Date().toISOString().split('T')[0]),
         productionItems: data.productionItems || [],
         extraProductionDetails: data.extraProductionDetails || {},
         notes: data.notes || '',
@@ -109,10 +117,10 @@ export class PrintOpsService {
           orderId: saved.id,
           actorUserId: isValidUuid(user?.id) ? user?.id : undefined,
           actorName: user?.name || 'प्रणाली प्रयोगकर्ता',
-          department: 'design',
+          department: initialDept,
           activityType: 'order_created',
           message: `नयाँ अर्डर दर्ता भयो: ${saved.orderNumber} (${saved.jobTitle})`,
-          toDepartment: 'design',
+          toDepartment: initialDept,
           toStatus: 'open',
         })
       );
@@ -313,8 +321,8 @@ export class PrintOpsService {
       const prevStage = order.stage;
       const prevDept = order.currentDepartmentCode;
 
-      if (targetDept !== prevDept && order.assignedToEmployeeId !== user?.id) {
-        throw new Error('Pick this task before moving it to the next stage.');
+      if (!order.assignedToEmployeeId || order.assignedToEmployeeId !== user?.id) {
+        throw new Error('यो काम अर्को चरणमा लैजान पहिले जिम्मेवारी लिनुहोस्।');
       }
 
       order.stage = stage;
@@ -406,22 +414,42 @@ export class PrintOpsService {
   }
 
   async moveOrderToDepartment(id: string, departmentCode: string, user?: AuthUser): Promise<JobOrderEntity> {
-    if (user?.role !== 'admin') throw new Error('अर्को चरणमा पठाउन प्रशासक अनुमति आवश्यक छ');
     if (!isDatabaseConnected) throw new Error('डाटाबेस जडान उपलब्ध छैन');
     const orderRepo = AppDataSource.getRepository(JobOrderEntity);
     const activityRepo = AppDataSource.getRepository(OrderActivityEntity);
     const order = await orderRepo.findOneBy({ id });
     if (!order) throw new Error('अर्डर फेला परेन');
-    if (order.assignedToEmployeeId !== user.id) throw new Error('Pick this task before moving it to the next stage.');
+    const canAdvance = order.assignedToEmployeeId && (order.assignedToEmployeeId === user?.id || user?.role === 'admin');
+    if (!canAdvance) {
+      if (!order.assignedToEmployeeId) throw new Error('यो काम अर्को चरणमा पठाउन पहिले जिम्मेवारी लिनु वा तोक्नुहोस्।');
+      throw new Error('यो काम अर्को चरणमा पठाउन पहिले जिम्मेवारी लिनुहोस्।');
+    }
     const previousDepartment = order.currentDepartmentCode;
     order.currentDepartmentCode = departmentCode;
     const stageByDepartment: Record<string, JobOrderStage> = { design: 'डिजाइन', print: 'छपाई', post_print: 'फिनिसिङ', delivery: 'सम्पन्न' };
     if (stageByDepartment[departmentCode]) order.stage = stageByDepartment[departmentCode];
-    if (departmentCode === 'delivery') order.status = 'completed';
+    if (departmentCode === 'delivery' || departmentCode === 'completed') {
+      order.status = 'completed';
+      order.stage = 'सम्पन्न';
+    }
     order.assignedToEmployeeId = undefined;
     const saved = await orderRepo.save(order);
-    await activityRepo.save(activityRepo.create({ orderId: order.id, actorUserId: user.id, actorName: user.name || 'प्रशासक', department: departmentCode, activityType: 'department_moved', message: `${previousDepartment} बाट ${departmentCode} चरणमा पठाइयो।`, fromDepartment: previousDepartment, toDepartment: departmentCode, toStatus: order.stage }));
+    await activityRepo.save(activityRepo.create({ orderId: order.id, actorUserId: user?.id, actorName: user?.name || 'प्रशासक', department: departmentCode, activityType: 'department_moved', message: `${previousDepartment} बाट ${departmentCode} चरणमा पठाइयो।`, fromDepartment: previousDepartment, toDepartment: departmentCode, toStatus: order.stage }));
     return saved;
+  }
+
+  async assignOrder(id: string, employeeId: string, user?: AuthUser): Promise<JobOrderEntity> {
+    if (!isDatabaseConnected) throw new Error('Database connection is unavailable');
+    if (user?.role !== 'admin') throw new Error('Only administrators can assign tasks');
+    const orderRepo = AppDataSource.getRepository(JobOrderEntity);
+    const employee = await AppDataSource.getRepository(EmployeeEntity).findOneBy({ id: employeeId, isActive: true });
+    if (!employee) throw new Error('Employee not found');
+    const order = await orderRepo.findOneBy({ id });
+    if (!order) throw new Error('Order not found');
+    order.assignedToEmployeeId = employee.id;
+    const saved = await orderRepo.save(order);
+    await AppDataSource.getRepository(OrderActivityEntity).save(AppDataSource.getRepository(OrderActivityEntity).create({ orderId: order.id, actorUserId: user.id, actorName: user.name || 'Administrator', department: order.currentDepartmentCode, activityType: 'task_assigned', message: `Task assigned to ${employee.nameNepali}.`, toStatus: order.stage }));
+    return orderRepo.findOne({ where: { id: saved.id }, relations: ['customer', 'assignedToEmployee', 'orderType', 'workflowTemplate'] }) as Promise<JobOrderEntity>;
   }
 
   async addOrderNote(id: string, note: string, user?: AuthUser): Promise<OrderActivityEntity> {
@@ -471,46 +499,6 @@ export class PrintOpsService {
     ];
   }
 
-  async getAllPaperStocks(): Promise<PaperStockEntity[]> {
-    if (isDatabaseConnected) {
-      const repo = AppDataSource.getRepository(PaperStockEntity);
-      return repo.find({ order: { paperName: 'ASC' } });
-    }
-    return fallbackStocks;
-  }
-
-  async createPaperStock(data: Partial<PaperStockEntity>): Promise<PaperStockEntity> {
-    const status = (data.reamsAvailable || 0) <= (data.minThreshold || 10) ? 'न्यून' : 'पर्याप्त';
-    if (isDatabaseConnected) {
-      const repo = AppDataSource.getRepository(PaperStockEntity);
-      const newStock = repo.create({
-        paperName: data.paperName || 'नयाँ कागज',
-        gsm: data.gsm || 100,
-        sheetSize: data.sheetSize || '२३ x ३६ इन्च',
-        reamsAvailable: data.reamsAvailable || 0,
-        minThreshold: data.minThreshold || 10,
-        ratePerReam: data.ratePerReam || 0,
-        status,
-      });
-      return repo.save(newStock);
-    }
-
-    const fallbackStock = {
-      id: `stk-${Date.now()}`,
-      paperName: data.paperName || 'नयाँ कागज',
-      gsm: data.gsm || 100,
-      sheetSize: data.sheetSize || '२३ x ३६ इन्च',
-      reamsAvailable: data.reamsAvailable || 0,
-      minThreshold: data.minThreshold || 10,
-      ratePerReam: data.ratePerReam || 0,
-      status,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    } as PaperStockEntity;
-
-    fallbackStocks.unshift(fallbackStock);
-    return fallbackStock;
-  }
 }
 
 export const printOpsService = new PrintOpsService();

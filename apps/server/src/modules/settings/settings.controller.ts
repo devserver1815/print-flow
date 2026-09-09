@@ -204,6 +204,16 @@ export class SettingsController {
     }
   }
 
+  async deleteEmployee(req: Request, res: Response) {
+    try {
+      const { id } = req.params;
+      await settingsService.deleteEmployee(id);
+      return sendSuccess(res, null, 'कर्मचारी सफलतापूर्वक हटाइयो');
+    } catch (error: any) {
+      return sendError(res, error.message || 'कर्मचारी हटाउन सकिएन', 400, error);
+    }
+  }
+
   // -------------------------------------------------------------
   // Measurement Units (मापन एकाइहरू)
   // -------------------------------------------------------------
@@ -310,6 +320,47 @@ export class SettingsController {
       return sendSuccess(res, data, 'सबै भूमिकाहरूका अनुमति डिफल्टमा रिसेट गरियो');
     } catch (error: any) {
       return sendError(res, error.message || 'अनुमति रिसेट गर्न सकिएन', 500, error);
+    }
+  }
+
+  // -------------------------------------------------------------
+  // Workflow Templates (कार्यप्रवाह चरण ढाँचाहरू)
+  // -------------------------------------------------------------
+  async getWorkflowTemplates(req: Request, res: Response) {
+    try {
+      const templates = await settingsService.getWorkflowTemplates();
+      return sendSuccess(res, templates, 'कार्यप्रवाह ढाँचाहरू प्राप्त भयो');
+    } catch (error: any) {
+      return sendError(res, error.message || 'कार्यप्रवाह ढाँचा लोड गर्न सकिएन', 500, error);
+    }
+  }
+
+  async createWorkflowTemplate(req: Request, res: Response) {
+    try {
+      const template = await settingsService.createWorkflowTemplate(req.body);
+      return sendSuccess(res, template, 'नयाँ कार्यप्रवाह ढाँचा सफलतापूर्वक सिर्जना भयो');
+    } catch (error: any) {
+      return sendError(res, error.message || 'कार्यप्रवाह ढाँचा सिर्जना गर्न सकिएन', 400, error);
+    }
+  }
+
+  async updateWorkflowTemplate(req: Request, res: Response) {
+    try {
+      const { id } = req.params;
+      const template = await settingsService.updateWorkflowTemplate(id, req.body);
+      return sendSuccess(res, template, 'कार्यप्रवाह ढाँचा अद्यावधिक गरियो');
+    } catch (error: any) {
+      return sendError(res, error.message || 'कार्यप्रवाह ढाँचा अद्यावधिक गर्न सकिएन', 400, error);
+    }
+  }
+
+  async deleteWorkflowTemplate(req: Request, res: Response) {
+    try {
+      const { id } = req.params;
+      await settingsService.deleteWorkflowTemplate(id);
+      return sendSuccess(res, null, 'कार्यप्रवाह ढाँचा हटाइयो');
+    } catch (error: any) {
+      return sendError(res, error.message || 'कार्यप्रवाह ढाँचा हटाउन सकिएन', 400, error);
     }
   }
 }

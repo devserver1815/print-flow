@@ -1,4 +1,5 @@
 import { toNepaliDigits } from '../locales/i18n';
+import { BSToAD } from 'bikram-sambat-js';
 
 export type DueCategory = 'overdue' | 'today' | 'soon' | 'scheduled' | 'unscheduled';
 
@@ -9,6 +10,35 @@ export interface DueTiming {
   badgeVariant: 'rose' | 'amber' | 'teal' | 'slate';
   category: DueCategory;
   days: number | null;
+}
+
+function parseToAdDate(value: string | Date): Date | null {
+  if (value instanceof Date) return Number.isFinite(value.getTime()) ? value : null;
+  if (typeof value !== 'string') return null;
+
+  const nepaliDigits: Record<string, string> = {
+    '०': '0', '१': '1', '२': '2', '३': '3', '४': '4',
+    '५': '5', '६': '6', '७': '7', '८': '8', '९': '9',
+  };
+  const normalized = value.trim().replace(/[०-९]/g, (ch) => nepaliDigits[ch] || ch).slice(0, 10);
+
+  const match = normalized.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (match) {
+    const year = parseInt(match[1], 10);
+    // If Bikram Sambat year (2060 - 2120)
+    if (year >= 2060 && year <= 2120) {
+      try {
+        const adStr = BSToAD(normalized);
+        const parsed = new Date(adStr);
+        if (Number.isFinite(parsed.getTime())) return parsed;
+      } catch {
+        // fallback
+      }
+    }
+  }
+
+  const d = new Date(value);
+  return Number.isFinite(d.getTime()) ? d : null;
 }
 
 export function getDueTiming(value?: string | Date | null, now = new Date()): DueTiming {
@@ -23,8 +53,20 @@ export function getDueTiming(value?: string | Date | null, now = new Date()): Du
     };
   }
 
+  const parsedDue = parseToAdDate(value);
+  if (!parsedDue) {
+    return {
+      label: 'मिति तय नभएको',
+      tone: 'text-slate-500',
+      surface: 'bg-slate-50 border-slate-200',
+      badgeVariant: 'slate',
+      category: 'unscheduled',
+      days: null,
+    };
+  }
+
   const startOfToday = new Date(now).setHours(0, 0, 0, 0);
-  const dueStart = new Date(value).setHours(0, 0, 0, 0);
+  const dueStart = parsedDue.setHours(0, 0, 0, 0);
   const diffDays = Math.round((dueStart - startOfToday) / 86_400_000);
 
   if (diffDays < 0) {
