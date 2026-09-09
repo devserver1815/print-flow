@@ -29,9 +29,9 @@ import {
   Item,
   Customer,
   Employee,
-  getActiveRole,
   UserRole,
 } from '../../services/api';
+import { useAuth } from '../../context/AuthContext';
 import { PageHeader } from '../../components/PageHeader';
 import { Card } from '../../components/Card';
 import { Button } from '../../components/Button';
@@ -52,8 +52,9 @@ export const SetupPage: React.FC<{ section?: 'items' | 'staff' | 'permissions'; 
   const activeTab: SetupTab = section || (['finishing', 'machines', 'units', 'clients'].includes(urlTab || '') ? urlTab as SetupTab : 'finishing');
   const handleTabChange = (tab: SetupTab) => setSearchParams({ tab });
   const queryClient = useQueryClient();
-  const currentRole = getActiveRole();
-  const isAdmin = currentRole === 'admin';
+  const { user, hasPermission } = useAuth();
+  const currentRole = user?.role || '';
+  const isAdmin = hasPermission('setup.manage');
   // =================================================================
   // 5. Role-Based Permissions Management (अनुमति व्यवस्थापन)
   // =================================================================
@@ -80,7 +81,6 @@ export const SetupPage: React.FC<{ section?: 'items' | 'staff' | 'permissions'; 
   }, [permMatrix]);
 
   const togglePermission = (roleKey: string, permKey: string) => {
-    if (roleKey === 'admin') return; // Admin permissions cannot be modified
     setLocalPerms((prev) => {
       const current = prev[roleKey] || [];
       const updated = current.includes(permKey)
@@ -94,7 +94,6 @@ export const SetupPage: React.FC<{ section?: 'items' | 'staff' | 'permissions'; 
   const savePermissionsMutation = useMutation({
     mutationFn: async () => {
       const promises = Object.entries(localPerms).map(([role, perms]) => {
-        if (role === 'admin' || role === 'accounting') return Promise.resolve();
         return api.updateRolePermissions(role, perms);
       });
       return Promise.all(promises);
@@ -126,7 +125,7 @@ export const SetupPage: React.FC<{ section?: 'items' | 'staff' | 'permissions'; 
 
   const matrixRoles = React.useMemo(() => {
     if (!permMatrix?.roles) return [];
-    return permMatrix.roles.filter((r) => r.key !== 'admin' && r.key !== 'accounting');
+    return permMatrix.roles;
   }, [permMatrix]);
 
 

@@ -229,7 +229,7 @@ export interface AccountItem {
 const BASE_URL = '/api/v1';
 
 export function getActiveRole(): UserRole {
-  return (localStorage.getItem('printflow_user_role') as UserRole) || 'admin';
+  return (localStorage.getItem('printflow_user_role') as UserRole) || '';
 }
 
 export function setActiveRole(role: UserRole): void {
@@ -237,12 +237,10 @@ export function setActiveRole(role: UserRole): void {
 }
 
 async function fetchJson<T>(url: string, options?: RequestInit): Promise<T> {
-  const currentRole = getActiveRole();
   const token = localStorage.getItem('printflow_token');
 
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
-    'x-user-role': currentRole,
     ...((options?.headers as any) || {}),
   };
   if (token) {
