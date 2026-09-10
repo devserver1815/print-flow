@@ -62,6 +62,33 @@ export function ProductionMapPage() {
   const isAdmin = user?.role === 'admin';
   const activeEmployees = (employees as Employee[]).filter((e) => e.isActive);
 
+  const getEmployeesForOrder = (order?: JobOrder | null): Employee[] => {
+    if (!order) return [];
+    const deptCode = order.currentDepartmentCode?.toLowerCase().trim();
+    const targetDept = departments.find(d =>
+      (deptCode && d.code?.toLowerCase().trim() === deptCode) ||
+      (order.stage && (
+        d.nameNepali === order.stage ||
+        d.nameNepali?.toLowerCase().includes(order.stage.toLowerCase()) ||
+        order.stage.toLowerCase().includes(d.nameNepali.toLowerCase())
+      ))
+    );
+
+    return activeEmployees.filter(emp => {
+      if (!emp.isActive) return false;
+      if (targetDept && (emp.departmentId === targetDept.id || emp.department?.id === targetDept.id)) {
+        return true;
+      }
+      if (deptCode && emp.department?.code?.toLowerCase().trim() === deptCode) {
+        return true;
+      }
+      if (deptCode && emp.role?.toLowerCase().trim() === deptCode) {
+        return true;
+      }
+      return false;
+    });
+  };
+
   const visibleOrders = useMemo(() => orders.filter(order => order.status !== 'completed' && `${order.orderNumber} ${order.jobTitle} ${order.customerName}`.toLowerCase().includes(search.toLowerCase())), [orders, search]);
   const ordersFor = (department: Department) => visibleOrders.filter((order: JobOrder) => order.currentDepartmentCode === department.code).sort(orderSort);
 
@@ -137,7 +164,7 @@ export function ProductionMapPage() {
                         order={order}
                         currentUser={user}
                         isAdmin={isAdmin}
-                        employees={activeEmployees}
+                        employees={getEmployeesForOrder(order)}
                         onOpen={() => setSelected(order)}
                         onTake={() => takeTask.mutate(order.id)}
                         onDrop={() => dropTask.mutate(order.id)}
@@ -174,7 +201,7 @@ export function ProductionMapPage() {
                   <ModalAssignButton
                     orderId={selected.id}
                     assignedEmployeeId={selected.assignedToEmployeeId}
-                    employees={activeEmployees}
+                    employees={getEmployeesForOrder(selected)}
                     pending={assignTask.isPending}
                     onAssign={(empId) => assignTask.mutate({ id: selected.id, employeeId: empId })}
                   />
@@ -349,24 +376,37 @@ function ModalAssignButton({ orderId, assignedEmployeeId, employees, pending, on
         <UserPlus size={13} />
       </button>
       {open && (
-        <div className="absolute left-0 top-full z-50 mt-1 min-w-[180px] border border-stone-200 bg-white shadow-lg">
-          <div className="flex items-center justify-between border-b border-stone-100 px-2 py-1.5 text-[11px] font-semibold text-stone-500">
-            <span>जिम्मेवार तोक्नुहोस्</span>
-            <button onClick={() => setOpen(false)}><X size={12} /></button>
+        <>
+          <div
+            className="fixed inset-0 z-40 cursor-default"
+            onClick={(e) => {
+              e.stopPropagation();
+              setOpen(false);
+            }}
+          />
+          <div className="absolute left-0 top-full z-50 mt-1 min-w-[200px] border border-stone-200 bg-white shadow-lg">
+            <div className="flex items-center justify-between border-b border-stone-100 px-2 py-1.5 text-[11px] font-semibold text-stone-500">
+              <span>जिम्मेवार तोक्नुहोस्</span>
+              <button onClick={() => setOpen(false)}><X size={12} /></button>
+            </div>
+            <div className="max-h-48 overflow-y-auto">
+              {employees.length === 0 ? (
+                <div className="p-3 text-center text-xs text-stone-400">यस विभागमा कुनै कर्मचारी छैन</div>
+              ) : (
+                employees.map(emp => (
+                  <button
+                    key={emp.id}
+                    className={`w-full px-3 py-1.5 text-left text-xs hover:bg-stone-50 ${assignedEmployeeId === emp.id ? 'bg-teal-50 font-semibold text-teal-700' : ''}`}
+                    onClick={() => { onAssign(emp.id); setOpen(false); }}
+                  >
+                    {emp.nameNepali}
+                    <span className="ml-1 text-[10px] text-stone-400">({emp.employeeCode})</span>
+                  </button>
+                ))
+              )}
+            </div>
           </div>
-          <div className="max-h-48 overflow-y-auto">
-            {employees.map(emp => (
-              <button
-                key={emp.id}
-                className={`w-full px-3 py-1.5 text-left text-xs hover:bg-stone-50 ${assignedEmployeeId === emp.id ? 'bg-teal-50 font-semibold text-teal-700' : ''}`}
-                onClick={() => { onAssign(emp.id); setOpen(false); }}
-              >
-                {emp.nameNepali}
-                <span className="ml-1 text-[10px] text-stone-400">({emp.employeeCode})</span>
-              </button>
-            ))}
-          </div>
-        </div>
+        </>
       )}
     </div>
   );
@@ -480,23 +520,28 @@ function TaskCard({
                 </button>
               </div>
               <div className="max-h-44 overflow-y-auto py-0.5">
-                {employees.map(emp => (
-                  <button
-                    key={emp.id}
-                    type="button"
-                    className={`w-full px-2.5 py-1.5 text-left text-[11px] transition-colors hover:bg-stone-50 ${
-                      order.assignedToEmployeeId === emp.id
-                        ? 'bg-teal-50 font-bold text-teal-700'
-                        : 'text-stone-700'
-                    }`}
-                    onClick={() => {
-                      onAssign(emp.id);
-                      setAssignOpen(false);
-                    }}
-                  >
-                    {emp.nameNepali}
-                  </button>
-                ))}
+                {employees.length === 0 ? (
+                  <div className="p-3 text-center text-[11px] text-stone-400">यस विभागमा कुनै कर्मचारी छैन</div>
+                ) : (
+                  employees.map(emp => (
+                    <button
+                      key={emp.id}
+                      type="button"
+                      className={`w-full px-2.5 py-1.5 text-left text-[11px] transition-colors hover:bg-stone-50 ${
+                        order.assignedToEmployeeId === emp.id
+                          ? 'bg-teal-50 font-bold text-teal-700'
+                          : 'text-stone-700'
+                      }`}
+                      onClick={() => {
+                        onAssign(emp.id);
+                        setAssignOpen(false);
+                      }}
+                    >
+                      {emp.nameNepali}
+                      <span className="ml-1 text-[10px] text-stone-400">({emp.employeeCode})</span>
+                    </button>
+                  ))
+                )}
               </div>
             </div>
           </>
