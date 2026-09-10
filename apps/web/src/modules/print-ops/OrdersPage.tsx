@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { PlusCircle, Search, Filter } from 'lucide-react';
+import { PlusCircle, Search, Filter, Eye, Pencil, Activity } from 'lucide-react';
 import { PageHeader } from '../../components/PageHeader';
 import { Card } from '../../components/Card';
 import { Button } from '../../components/Button';
@@ -142,7 +142,8 @@ export const OrdersPage: React.FC = () => {
           <Button
             variant="outline"
             size="sm"
-            className="text-xs text-stone-700 border-stone-300 hover:bg-stone-100 font-semibold"
+            icon={<Eye size={13} className="text-stone-500" />}
+            className="text-xs text-stone-700 border-stone-300 hover:bg-stone-100 font-semibold px-2 py-1"
             onClick={() => navigate(`/orders/${row.id}`)}
             title="अर्डरको सम्पूर्ण विवरण हेर्नुहोस्"
           >
@@ -151,7 +152,18 @@ export const OrdersPage: React.FC = () => {
           <Button
             variant="outline"
             size="sm"
-            className="text-xs text-stone-700 border-stone-300 hover:bg-stone-100"
+            icon={<Pencil size={13} className="text-stone-500" />}
+            className="text-xs text-stone-700 border-stone-300 hover:bg-stone-100 font-semibold px-2 py-1"
+            onClick={() => navigate(`/orders/${row.id}/edit`)}
+            title="अर्डर सम्पादन गर्नुहोस्"
+          >
+            सम्पादन
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            icon={<Activity size={13} className="text-stone-500" />}
+            className="text-xs text-stone-700 border-stone-300 hover:bg-stone-100 px-2 py-1"
             onClick={() => navigate(`/order-status/${encodeURIComponent(row.orderNumber)}`)}
             title="अर्डर स्थिति तथा टाइमलाइन ट्र्याक गर्नुहोस्"
           >

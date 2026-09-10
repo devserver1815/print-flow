@@ -68,6 +68,10 @@ export const ProductOrderTemplate: React.FC<ProductOrderTemplateProps> = ({
     return list;
   }, [allUnits]);
 
+  const totalQuantity = useMemo(() => {
+    return formData.rows.reduce((sum, r) => sum + (parseFloat(r.quantity) || 0), 0);
+  }, [formData.rows]);
+
   const updateField = <K extends keyof ProductOrderFormData>(key: K, value: ProductOrderFormData[K]) => {
     setFormData((prev) => ({ ...prev, [key]: value }));
   };
@@ -549,23 +553,37 @@ export const ProductOrderTemplate: React.FC<ProductOrderTemplateProps> = ({
                 </td>
               </tr>
             ))}
-          </tbody>
-        </table>
-      </div>
 
-      {/* Rows Toolbar */}
-      <div className="p-2 bg-stone-50 border-b border-stone-900 flex items-center justify-between">
-        <span className="text-[10px] text-stone-600 font-medium">
-          जम्मा सामान पङ्क्तिहरू: {toNepaliDigits(formData.rows.length)}
-        </span>
-        <button
-          type="button"
-          onClick={handleAddRow}
-          className="inline-flex items-center gap-1 px-3 py-1 bg-white border border-stone-900 text-[10px] font-bold text-stone-900 hover:bg-stone-950 hover:text-white transition-colors rounded-none"
-        >
-          <Plus className="w-3 h-3" />
-          <span>थप सामान पङ्क्ति थप्नुहोस्</span>
-        </button>
+            {/* Merged row with centered add row button just above total row */}
+            <tr className="border-t border-stone-800 bg-stone-50 hover:bg-stone-100 transition-colors print:hidden">
+              <td colSpan={7} className="p-2 text-center">
+                <button
+                  type="button"
+                  onClick={handleAddRow}
+                  className="w-full sm:w-2/3 md:w-1/2 max-w-xl py-2 px-6 bg-white border border-stone-900 text-stone-900 hover:bg-stone-950 hover:text-white transition-all text-xs font-bold tracking-wide inline-flex items-center justify-center gap-2 rounded-none shadow-xs cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>थप सामान पङ्क्ति थप्नुहोस् (Add New Row)</span>
+                </button>
+              </td>
+            </tr>
+          </tbody>
+
+          {/* Total Footer Row */}
+          <tfoot>
+            <tr className="border-t-2 border-stone-900 bg-[#efefe5] text-stone-900 font-bold text-xs">
+              <td colSpan={2} className="border-r border-stone-800 px-2 py-2 text-right uppercase tracking-wider font-bold">
+                जम्मा परिमाण (Total Quantity):
+              </td>
+              <td className="border-r border-stone-800 px-2 py-2 text-center font-mono font-black text-teal-800 text-sm">
+                {toNepaliDigits(totalQuantity)}
+              </td>
+              <td colSpan={4} className="px-2 py-2 text-stone-600 text-[10px] font-semibold">
+                {toNepaliDigits(formData.rows.length)} वटा सामान सूचीकृत
+              </td>
+            </tr>
+          </tfoot>
+        </table>
       </div>
 
       {/* --------------------------------------------------------------------- */}

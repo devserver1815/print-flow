@@ -2,6 +2,7 @@ import { ADToBS } from 'bikram-sambat-js';
 import { AppDataSource, isDatabaseConnected } from './data-source';
 import { JobOrderEntity } from '../modules/print-ops/job-order.entity';
 import { EmployeeEntity } from '../modules/payroll/employee.entity';
+import { OrderActivityEntity } from '../modules/print-ops/order-activity.entity';
 
 /**
  * Safely converts an AD date string (YYYY-MM-DD or ISO timestamp) to Bikram Sambat (BS).
@@ -89,7 +90,27 @@ export async function seedDatabase(): Promise<void> {
       }
 
       if (isModified) {
-        await jobOrderRepo.save(order);
+        await AppDataSource.transaction(async (manager) => {
+          const transactionalOrderRepo = manager.getRepository(JobOrderEntity);
+          const lockedOrder = await transactionalOrderRepo.findOne({
+            where: { id: order.id },
+            lock: { mode: 'pessimistic_write' },
+          });
+          if (!lockedOrder) return;
+          lockedOrder.deliveryDate = order.deliveryDate;
+          lockedOrder.extraProductionDetails = order.extraProductionDetails;
+          await transactionalOrderRepo.save(lockedOrder);
+          const activityRepo = manager.getRepository(OrderActivityEntity);
+          await activityRepo.save(activityRepo.create({
+            orderId: lockedOrder.id,
+            actorUserId: null,
+            department: lockedOrder.currentDepartmentCode,
+            activityType: 'order_data_normalized',
+            message: 'अर्डरका मिति फिल्डहरू विक्रम संवतमा सामान्यीकरण गरियो।',
+            fromStatus: lockedOrder.status,
+            toStatus: lockedOrder.status,
+          }));
+        });
         updatedOrdersCount++;
       }
     }

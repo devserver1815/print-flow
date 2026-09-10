@@ -363,6 +363,37 @@ export class SettingsController {
       return sendError(res, error.message || 'कार्यप्रवाह ढाँचा हटाउन सकिएन', 400, error);
     }
   }
+
+  // -------------------------------------------------------------
+  // Company Info & Dispatch Metadata
+  // -------------------------------------------------------------
+  async getCompanyInfo(req: Request, res: Response) {
+    try {
+      const info = await settingsService.getCompanyInfoMap();
+      return sendSuccess(res, info, 'कम्पनी विवरण तथा मेटाडाटा प्राप्त भयो');
+    } catch (error: any) {
+      return sendError(res, error.message || 'कम्पनी विवरण लोड गर्न सकिएन', 500, error);
+    }
+  }
+
+  async updateCompanyInfo(req: Request, res: Response) {
+    try {
+      const entries = req.body || {};
+      const updated = await settingsService.updateCompanyInfo(entries);
+      return sendSuccess(res, updated, 'कम्पनी विवरण तथा मेटाडाटा सफलतापूर्वक अद्यावधिक भयो');
+    } catch (error: any) {
+      return sendError(res, error.message || 'कम्पनी विवरण अद्यावधिक गर्न सकिएन', 400, error);
+    }
+  }
+
+  async getNextDispatchNumberPreview(req: Request, res: Response) {
+    try {
+      const preview = await settingsService.getNextDispatchNumberPreview();
+      return sendSuccess(res, preview, 'डिस्प्याच नम्बर ढाँचा पूर्वावलोकन प्राप्त भयो');
+    } catch (error: any) {
+      return sendError(res, error.message || 'पूर्वावलोकन प्राप्त गर्न सकिएन', 500, error);
+    }
+  }
 }
 
 export const settingsController = new SettingsController();

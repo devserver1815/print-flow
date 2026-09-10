@@ -5,7 +5,7 @@ import { Calendar, Check, CircleDot, Clock, FileText, Package, Printer } from 'l
 import { api } from '../../services/api';
 import { toNepaliDigits } from '../../locales/i18n';
 
-const stages = ['नयाँ', 'डिजाइन', 'प्लेट', 'छपाई', 'फिनिसिङ', 'सम्पन्न'];
+const fallbackStages = ['नयाँ', 'डिजाइन', 'प्लेट', 'छपाई', 'फिनिसिङ', 'सम्पन्न'];
 
 function formatDate(value?: string) {
   if (!value) return 'तोकिएको छैन';
@@ -20,7 +20,14 @@ export function PublicOrderStatusPage() {
     enabled: Boolean(orderNumber),
     retry: 1,
   });
-  const currentIndex = order ? Math.max(0, stages.indexOf(order.stage)) : 0;
+  const stages = order?.workflowStages?.length
+    ? order.workflowStages
+    : fallbackStages.map((name) => ({ code: name, name }));
+  const currentIndex = order
+    ? order.status === 'completed'
+      ? Math.max(0, stages.length - 1)
+      : Math.max(0, stages.findIndex((stage) => stage.code === order.currentDepartmentCode || stage.name === order.stage))
+    : 0;
 
   return (
     <main className="min-h-screen bg-stone-100 px-4 py-8 text-stone-900">
@@ -54,9 +61,9 @@ export function PublicOrderStatusPage() {
               {stages.map((stage, index) => {
                 const done = index < currentIndex || order.stage === 'सम्पन्न';
                 const current = index === currentIndex && order.stage !== 'सम्पन्न';
-                return <div key={stage} className={`flex items-center gap-3 border p-3 ${current ? 'border-teal-400 bg-teal-50' : done ? 'border-stone-200 bg-white' : 'border-stone-200 bg-stone-50 text-stone-400'}`}>
+                return <div key={stage.code} className={`flex items-center gap-3 border p-3 ${current ? 'border-teal-400 bg-teal-50' : done ? 'border-stone-200 bg-white' : 'border-stone-200 bg-stone-50 text-stone-400'}`}>
                   <span className={`flex h-7 w-7 items-center justify-center rounded-full ${done ? 'bg-teal-600 text-white' : current ? 'border-2 border-teal-600 text-teal-700' : 'border border-stone-300'}`}>{done ? <Check size={15} /> : <CircleDot size={14} />}</span>
-                  <span className="text-sm font-semibold">{stage}</span>{current && <span className="ml-auto text-xs font-bold text-teal-700">हालको चरण</span>}
+                  <span className="text-sm font-semibold">{stage.name}</span>{current && <span className="ml-auto text-xs font-bold text-teal-700">हालको चरण</span>}
                 </div>;
               })}
             </div>

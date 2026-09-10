@@ -14,8 +14,9 @@ import {
   UserCheck,
   UserMinus,
   Activity,
+  Truck,
 } from 'lucide-react';
-import { api } from '../../services/api';
+import { api, DispatchOrder } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
@@ -23,6 +24,7 @@ import { Badge } from '../../components/Badge';
 import { PageHeader } from '../../components/PageHeader';
 import { toNepaliDigits } from '../../locales/i18n';
 import { OrderVoucherModal } from './OrderVoucherModal';
+import { DispatchBillModal } from './DispatchBillModal';
 
 const stageLabels = ['नयाँ', 'डिजाइन', 'प्लेट', 'छपाई', 'फिनिसिङ', 'सम्पन्न'];
 
@@ -33,6 +35,15 @@ export function JobOrderDetailPage() {
   const [copied, setCopied] = useState(false);
   const [note, setNote] = useState('');
   const [isVoucherOpen, setIsVoucherOpen] = useState(false);
+  const [dispatchModalOpen, setDispatchModalOpen] = useState(false);
+  const [viewingDispatch, setViewingDispatch] = useState<DispatchOrder | null>(null);
+  const [autoDownloadDispatch, setAutoDownloadDispatch] = useState(false);
+
+  const { data: dispatches = [], refetch: refetchDispatches } = useQuery({
+    queryKey: ['order-dispatches', id],
+    queryFn: () => api.getOrderDispatches(id),
+    enabled: Boolean(id),
+  });
 
   const { data: order, isLoading, error } = useQuery({
     queryKey: ['order', id],
@@ -44,6 +55,16 @@ export function JobOrderDetailPage() {
     queryKey: ['order-activities', id],
     queryFn: () => api.getOrderActivities(id),
     enabled: Boolean(id),
+  });
+
+  const { data: workflowTemplates = [] } = useQuery({
+    queryKey: ['workflow-templates'],
+    queryFn: api.getWorkflowTemplates,
+  });
+
+  const { data: departments = [] } = useQuery({
+    queryKey: ['departments'],
+    queryFn: api.getDepartments,
   });
 
   const addNote = useMutation({
@@ -72,24 +93,55 @@ export function JobOrderDetailPage() {
     },
   });
 
-  const effectiveStages = useMemo(() => {
-    if (!order) return stageLabels;
-    if (order.customWorkflowStages && order.customWorkflowStages.length > 0) {
-      const sorted = [...order.customWorkflowStages].sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
-      return sorted.map((s) => s.departmentName);
-    }
-    if (order.workflowTemplate?.steps && order.workflowTemplate.steps.length > 0) {
-      const sorted = [...order.workflowTemplate.steps].sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
-      return sorted.map((s) => s.department?.nameNepali || 'विभाग');
-    }
-    return stageLabels;
-  }, [order]);
+  const effectiveStages = useMemo<Array<{ code: string; name: string }>>(() => {
+    if (!order) return stageLabels.map((name) => ({ code: name, name }));
 
-  const currentIdx = order ? effectiveStages.indexOf(order.stage) : -1;
+    // 1. Check direct workflow template on order or match by workflowTemplateId
+    const template = order.workflowTemplate || workflowTemplates.find((t) => t.id === order.workflowTemplateId);
+    if (template?.steps && template.steps.length > 0) {
+      const sorted = [...template.steps].sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
+      return sorted.map((step) => {
+        const dept = step.department || departments.find((d) => d.id === step.departmentId);
+        return {
+          code: dept?.code || step.departmentId,
+          name: dept?.nameNepali || 'विभाग',
+        };
+      });
+    }
+
+    // 2. Custom workflow stages on order
+    if (order.customWorkflowStages && order.customWorkflowStages.length > 0) {
+      return [...order.customWorkflowStages]
+        .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0))
+        .map((stage) => ({ code: stage.departmentCode, name: stage.departmentName }));
+    }
+
+    // 3. Fallback matching template type
+    const isItem = order.extraProductionDetails?.templateType === 'product-order'
+      || order.paperType === 'सामान / स्टोर आपूर्ति'
+      || order.orderNumber?.startsWith('PRD');
+    const fallbackTpl = workflowTemplates.find((t) => isItem ? t.code === 'item_order' : (t.isDefault || t.code === 'general_print'));
+    if (fallbackTpl?.steps && fallbackTpl.steps.length > 0) {
+      const sorted = [...fallbackTpl.steps].sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
+      return sorted.map((step) => {
+        const dept = step.department || departments.find((d) => d.id === step.departmentId);
+        return {
+          code: dept?.code || step.departmentId,
+          name: dept?.nameNepali || 'विभाग',
+        };
+      });
+    }
+
+    return stageLabels.map((name) => ({ code: name, name }));
+  }, [order, workflowTemplates, departments]);
+
+  const currentIdx = order?.status === 'completed'
+    ? effectiveStages.length - 1
+    : effectiveStages.findIndex((stage) => stage.code === order?.currentDepartmentCode || stage.name === order?.stage);
   const nextStage = currentIdx >= 0 && currentIdx < effectiveStages.length - 1 ? effectiveStages[currentIdx + 1] : null;
 
   const advanceStage = useMutation({
-    mutationFn: (targetStage: string) => api.updateOrderStatus(order!.id, targetStage),
+    mutationFn: () => api.moveOrderToNextDepartment(order!.id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['order', id] });
       queryClient.invalidateQueries({ queryKey: ['order-activities', id] });
@@ -115,7 +167,6 @@ export function JobOrderDetailPage() {
 
   if (isLoading) return <div className="p-8 text-sm text-stone-500">अर्डर विवरण लोड हुँदैछ...</div>;
   if (error || !order) return <div className="p-8"><Card className="p-6">अर्डर फेला परेन।</Card></div>;
-  const current = Math.max(0, stageLabels.indexOf(order.stage));
   const details = order.extraProductionDetails || {};
   const isItemOrder =
     details.templateType === 'product-order' ||
@@ -137,69 +188,176 @@ export function JobOrderDetailPage() {
       <PageHeader
         title="जब अर्डर विस्तृत विवरण"
         subtitle="अर्डरको प्राविधिक विवरण, उत्पादन चरण, कार्य जिम्मेवारी तथा सामग्री ट्र्याकिङ"
-        action={
-          <Button
-            variant="primary"
-            size="sm"
-            icon={<FileDown size={15} />}
-            onClick={() => setIsVoucherOpen(true)}
-          >
-            डाउनलोड
-          </Button>
-        }
       />
 
-      <section className="border-t-4 border-teal-500 bg-stone-950 p-5 text-white shadow-sm print:border-stone-900 print:bg-white print:text-stone-900">
-        <div className="flex flex-wrap items-start justify-between gap-5">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="font-mono text-xs">{order.orderNumber}</span>
-              <Badge variant="slate">{order.priority || 'standard'}</Badge>
-            </div>
-            <h1 className="mt-3 text-xl font-black sm:text-3xl">{order.jobTitle}</h1>
-            <div className="mt-3 flex flex-wrap gap-4 text-xs text-stone-300 print:text-stone-700">
-              <span className="inline-flex items-center gap-1">
-                <Package size={14} /> {toNepaliDigits(order.quantity)} थान
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <FileText size={14} /> {isItemOrder ? 'सामान अर्डर' : order.paperType}
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <Calendar size={14} /> {order.deliveryDate ? toNepaliDigits(order.deliveryDate) : 'मिति छैन'}
-              </span>
-            </div>
-          </div>
-          <div className="min-w-52 border border-stone-700 bg-stone-900 p-4 print:border-stone-300 print:bg-stone-50">
-            <p className="text-[10px] uppercase tracking-wider text-stone-400">हालको उत्पादन चरण</p>
-            <p className="mt-1 text-lg font-bold text-teal-300 print:text-teal-800">{order.stage}</p>
-            <p className="mt-2 text-xs text-stone-400">
-              {order.assignedToEmployee?.nameNepali
-                ? `${order.assignedToEmployee.nameNepali} जिम्मेवार`
-                : 'अहिलेसम्म जिम्मेवारी लिइएको छैन'}
-            </p>
-          </div>
-        </div>
-        <div
-          className="mt-5 grid gap-1 border-t border-stone-800 pt-4 text-[10px]"
-          style={{ gridTemplateColumns: `repeat(${Math.max(1, effectiveStages.length)}, minmax(0, 1fr))` }}
-        >
-          {effectiveStages.map((stage: string, index: number) => (
-            <div
-              key={stage + index}
-              className={
-                index <= currentIdx
-                  ? 'font-bold text-teal-300 print:text-teal-800'
-                  : 'text-stone-500'
-              }
-            >
-              {index < currentIdx ? '●' : index === currentIdx ? '◉' : '○'} {stage}
-            </div>
-          ))}
-        </div>
-      </section>
-
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_310px]">
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_330px] xl:grid-cols-[minmax(0,1fr)_350px]">
         <div className="space-y-5">
+          {/* ── Status card — in left section ── */}
+          <section className="border border-stone-200 bg-white shadow-xs print:border-stone-300">
+            {/* Top row: order identity + current stage chip */}
+            <div className="flex flex-wrap items-start justify-between gap-4 border-b border-stone-100 px-5 py-4">
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="font-mono text-[11px] font-bold text-stone-500">{order.orderNumber}</span>
+                  {order.isPartial && <Badge variant="teal">आंशिक ब्याच</Badge>}
+                  <Badge variant={order.priority === 'urgent' ? 'rose' : order.priority === 'rush' ? 'amber' : 'slate'}>
+                    {order.priority || 'standard'}
+                  </Badge>
+                </div>
+                {order.isPartial && order.parentOrderId && (
+                  <Link to={`/orders/${order.parentOrderId}`} className="mt-1 inline-flex items-center text-xs font-semibold text-indigo-700 underline underline-offset-2">
+                    मूल अर्डर हेर्नुहोस्
+                  </Link>
+                )}
+                <h1 className="mt-1.5 text-xl font-black text-stone-900 sm:text-2xl">{order.jobTitle}</h1>
+                <div className="mt-2 flex flex-wrap gap-4 text-xs text-stone-500">
+                  <span className="inline-flex items-center gap-1"><Package size={13} /> {toNepaliDigits(order.quantity)} थान</span>
+                  <span className="inline-flex items-center gap-1"><FileText size={13} /> {isItemOrder ? 'सामान अर्डर' : order.paperType}</span>
+                  <span className="inline-flex items-center gap-1"><Calendar size={13} /> {order.deliveryDate ? toNepaliDigits(order.deliveryDate) : 'मिति छैन'}</span>
+                </div>
+              </div>
+              {/* Current stage highlight — only critical info */}
+              <div className="flex flex-col items-end gap-1 text-right">
+                <span className="text-[10px] uppercase tracking-wider text-stone-400">हालको चरण</span>
+                <span className="rounded bg-teal-50 px-3 py-1 text-base font-black text-teal-700 border border-teal-200">{order.stage}</span>
+                <span className="text-[11px] text-stone-500">
+                  {order.assignedToEmployee?.nameNepali
+                    ? <span className="font-semibold text-stone-700">{order.assignedToEmployee.nameNepali} <span className="font-normal text-stone-400">जिम्मेवार</span></span>
+                    : <span className="text-stone-400">जिम्मेवारी लिइएको छैन</span>}
+                </span>
+              </div>
+            </div>
+
+            {/* Workflow progress strip */}
+            <div
+              className="grid gap-0 border-b border-stone-100 px-5 py-3 text-[11px]"
+              style={{ gridTemplateColumns: `repeat(${Math.max(1, effectiveStages.length)}, minmax(0, 1fr))` }}
+            >
+              {effectiveStages.map((stage, index) => (
+                <div
+                  key={stage.code + index}
+                  className={`flex items-center gap-1 truncate ${
+                    index < currentIdx
+                      ? 'font-semibold text-teal-600'
+                      : index === currentIdx
+                      ? 'font-black text-stone-900'
+                      : 'text-stone-400'
+                  }`}
+                >
+                  <span className={`shrink-0 text-base leading-none ${index === currentIdx ? 'text-teal-600' : ''}`}>
+                    {index < currentIdx ? '●' : index === currentIdx ? '◉' : '○'}
+                  </span>
+                  <span className="truncate">{stage.name}</span>
+                </div>
+              ))}
+            </div>
+
+            {/* Action buttons row */}
+            <div className="flex flex-wrap items-center gap-2 px-5 py-3">
+              {/* Download */}
+              <Button size="sm" variant="outline" icon={<FileDown size={14} />} onClick={() => setIsVoucherOpen(true)}>
+                डाउनलोड
+              </Button>
+
+              {/* Status chain */}
+              <Link to={`/order-status/${encodeURIComponent(order.orderNumber)}`}>
+                <Button size="sm" variant="outline" icon={<Activity size={14} />}>
+                  स्थिति चेन
+                </Button>
+              </Link>
+
+              {/* Edit */}
+              <Link to={`/orders/${order.id}/edit`}>
+                <Button size="sm" variant="outline" icon={<FileText size={14} />}>
+                  सम्पादन
+                </Button>
+              </Link>
+
+              {/* Task: take / drop */}
+              {!isAssigned ? (
+                <Button
+                  size="sm"
+                  variant="primary"
+                  icon={<UserCheck size={14} />}
+                  disabled={takeTask.isPending}
+                  onClick={() => takeTask.mutate()}
+                >
+                  {takeTask.isPending ? 'लिँदैछ...' : 'काम लिनुहोस्'}
+                </Button>
+              ) : isAssignedToMe || isAdmin ? (
+                <>
+                  {/* Advance / Complete */}
+                  {nextStage ? (
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      icon={<ArrowRight size={14} />}
+                      disabled={advanceStage.isPending}
+                      onClick={() => advanceStage.mutate()}
+                    >
+                      {advanceStage.isPending ? 'अघि बढाइँदैछ...' : `'${nextStage.name}' मा लैजानुहोस्`}
+                    </Button>
+                  ) : order.stage !== 'सम्पन्न' ? (
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      icon={<CheckCircle2 size={14} />}
+                      disabled={advanceStage.isPending}
+                      onClick={() => advanceStage.mutate()}
+                    >
+                      {advanceStage.isPending ? 'सम्पन्न गर्दैछ...' : 'काम सम्पन्न गर्नुहोस्'}
+                    </Button>
+                  ) : (
+                    <span className="flex items-center gap-1 text-xs font-semibold text-teal-700">
+                      <CheckCircle2 size={14} /> अर्डर सम्पन्न
+                    </span>
+                  )}
+                  {/* Drop task */}
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    icon={<UserMinus size={14} />}
+                    disabled={dropTask.isPending}
+                    onClick={() => dropTask.mutate()}
+                  >
+                    {dropTask.isPending ? 'छोडिँदैछ...' : 'काम छोड्नुहोस्'}
+                  </Button>
+                </>
+              ) : (
+                <span className="flex items-center gap-1.5 text-xs text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-1">
+                  <UserCheck size={13} />
+                  <strong>{order.assignedToEmployee?.nameNepali || 'अन्य'}</strong> ले लिनुभएको छ
+                </span>
+              )}
+
+              {/* Generate dispatch — only active if order is in delivery stage */}
+              {(() => {
+                const inDelivery = order.currentDepartmentCode === 'delivery' ||
+                  order.stage === 'डेलिभरी' ||
+                  order.currentDepartmentCode?.toLowerCase().includes('deliver');
+                return (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    icon={<Truck size={14} />}
+                    disabled={!inDelivery}
+                    title={!inDelivery ? 'डेलिभरी चरणमा पुगेपछि मात्र उपलब्ध' : 'डिस्प्याच बिल तयार गर्नुहोस्'}
+                    onClick={() => {
+                      if (inDelivery) {
+                        setViewingDispatch(null);
+                        setAutoDownloadDispatch(false);
+                        setDispatchModalOpen(true);
+                      }
+                    }}
+                    className={!inDelivery ? 'opacity-40 cursor-not-allowed' : 'border-teal-300 text-teal-800 bg-teal-50/50 hover:bg-teal-100'}
+                  >
+                    डिस्प्याच तयार
+                  </Button>
+                );
+              })()}
+            </div>
+          </section>
+
           <div className="grid gap-5 md:grid-cols-2">
             <Card title="उत्पादन विवरण" subtitle="काम सुरु गर्न आवश्यक विवरण" className="p-5">
               <div className="space-y-3 text-sm">
@@ -256,6 +414,110 @@ export function JobOrderDetailPage() {
               </table>
             </div>
           </Card>
+
+          {/* Dispatch History Card */}
+          <Card
+            title="डिस्प्याच इतिहास (Dispatch History)"
+            subtitle="यस अर्डरका लागि जारी गरिएका चलानी बिलहरू"
+            className="p-5"
+            action={
+              (order.currentDepartmentCode === 'delivery' ||
+                order.stage === 'डेलिभरी' ||
+                order.currentDepartmentCode?.toLowerCase().includes('deliver')) ? (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  icon={<Truck size={13} />}
+                  onClick={() => {
+                    setViewingDispatch(null);
+                    setAutoDownloadDispatch(false);
+                    setDispatchModalOpen(true);
+                  }}
+                >
+                  नयाँ चलानी
+                </Button>
+              ) : undefined
+            }
+          >
+            {dispatches.length === 0 ? (
+              <p className="text-xs text-stone-400 py-3 text-center">
+                यस अर्डरमा हालसम्म कुनै चलानी बिल जारी गरिएको छैन।
+              </p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-stone-300 bg-stone-50 text-stone-600 font-bold">
+                    <tr>
+                      <th className="p-2.5">चलानी नं.</th>
+                      <th className="p-2.5">मिति</th>
+                      <th className="p-2.5">जम्मा परिमाण</th>
+                      <th className="p-2.5">गाडी / ढुवानी</th>
+                      <th className="p-2.5">तयार गर्ने</th>
+                      <th className="p-2.5 text-right">कार्य</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-stone-100">
+                    {dispatches.map((disp) => (
+                      <tr key={disp.id} className="hover:bg-stone-50 transition-colors">
+                        <td className="p-2.5 font-mono font-bold text-teal-700">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setViewingDispatch(disp);
+                              setAutoDownloadDispatch(false);
+                              setDispatchModalOpen(true);
+                            }}
+                            className="hover:underline cursor-pointer text-left font-mono font-bold text-teal-700"
+                            title="चलानी बिल हेर्नुहोस्"
+                          >
+                            {toNepaliDigits(disp.dispatchNumber)}
+                          </button>
+                        </td>
+                        <td className="p-2.5 font-mono">{toNepaliDigits(disp.dispatchDate)}</td>
+                        <td className="p-2.5 font-mono font-bold">
+                          {toNepaliDigits(disp.totalQuantity)} थान
+                        </td>
+                        <td className="p-2.5">
+                          {disp.vehicleNumber || disp.transportMode || '—'}
+                          {disp.driverName ? ` (${disp.driverName})` : ''}
+                        </td>
+                        <td className="p-2.5 font-medium">{disp.createdByName}</td>
+                        <td className="p-2.5 text-right">
+                          <div className="flex items-center justify-end gap-1.5">
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="px-2 py-0.5 text-[11px]"
+                              onClick={() => {
+                                setViewingDispatch(disp);
+                                setAutoDownloadDispatch(false);
+                                setDispatchModalOpen(true);
+                              }}
+                            >
+                              बिल हेर्नुहोस्
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              icon={<FileDown size={12} />}
+                              className="px-2 py-0.5 text-[11px]"
+                              onClick={() => {
+                                setViewingDispatch(disp);
+                                setAutoDownloadDispatch(true);
+                                setDispatchModalOpen(true);
+                              }}
+                            >
+                              डाउनलोड
+                            </Button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Card>
         </div>
 
         <aside className="space-y-5 print:hidden">
@@ -281,12 +543,14 @@ export function JobOrderDetailPage() {
               {activities.length === 0 ? (
                 <p className="text-xs text-stone-400 py-2">अहिलेसम्म कुनै गतिविधि रेकर्ड भएको छैन।</p>
               ) : (
-                activities
-                  .slice()
-                  .reverse()
+                [...activities]
+                  .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
                   .map((activity) => (
                     <div key={activity.id} className="border-l-2 border-stone-900 pl-3 py-0.5 text-xs">
-                      <p className="font-semibold text-stone-900 leading-snug">{activity.message}</p>
+                      <p className="font-semibold text-stone-900 leading-snug">{activityLabel(activity.activityType)}: {activity.message}</p>
+                      {activity.assignedEmployee && (
+                        <p className="mt-1 text-[10px] font-semibold text-teal-700">जिम्मेवार: {activity.assignedEmployee.nameNepali}</p>
+                      )}
                       <p className="mt-1 text-[10px] text-stone-500 font-mono">
                         {activity.actorName || 'प्रणाली'} · {new Date(activity.createdAt).toLocaleString()}
                       </p>
@@ -296,113 +560,6 @@ export function JobOrderDetailPage() {
             </div>
           </Card>
 
-          {/* 2. कार्य केन्द्र (Kam xodnuhos, Kam sampanna garnuhos/next stage, Internal status chain, Download) */}
-          <Card title="कार्य केन्द्र" subtitle={`हालको चरण: ${order.stage}`} className="p-5">
-            <div className="space-y-2.5">
-              {/* Task assignment / drop / next stage */}
-              {!isAssigned ? (
-                <Button
-                  className="w-full"
-                  variant="primary"
-                  icon={<UserCheck size={15} />}
-                  disabled={takeTask.isPending}
-                  onClick={() => takeTask.mutate()}
-                >
-                  {takeTask.isPending ? 'लिँदैछ...' : 'यो कामको जिम्मेवारी लिनुहोस्'}
-                </Button>
-              ) : isAssignedToMe || isAdmin ? (
-                <div className="space-y-2">
-                  {nextStage ? (
-                    <Button
-                      className="w-full"
-                      variant="primary"
-                      icon={<ArrowRight size={15} />}
-                      disabled={advanceStage.isPending}
-                      onClick={() => advanceStage.mutate(nextStage)}
-                    >
-                      {advanceStage.isPending
-                        ? 'अघि बढाइँदैछ...'
-                        : `काम सम्पन्न गरी '${nextStage}' मा लैजानुहोस्`}
-                    </Button>
-                  ) : (
-                    <Button
-                      className="w-full"
-                      variant="primary"
-                      icon={<CheckCircle2 size={15} />}
-                      disabled={advanceStage.isPending || order.stage === 'सम्पन्न'}
-                      onClick={() => advanceStage.mutate('सम्पन्न')}
-                    >
-                      {order.stage === 'सम्पन्न' ? 'अर्डर सम्पन्न भइसकेको छ' : 'काम सम्पन्न गर्नुहोस्'}
-                    </Button>
-                  )}
-
-                  <Button
-                    className="w-full"
-                    variant="outline"
-                    icon={<UserMinus size={15} />}
-                    disabled={dropTask.isPending}
-                    onClick={() => dropTask.mutate()}
-                  >
-                    {dropTask.isPending ? 'छोडिँदैछ...' : 'काम छोड्नुहोस्'}
-                  </Button>
-                </div>
-              ) : (
-                <div className="space-y-2">
-                  <div className="text-xs text-amber-900 bg-amber-50 border border-amber-200 p-2.5 flex items-center gap-2">
-                    <UserCheck size={14} className="text-amber-700 shrink-0" />
-                    <span>
-                      यो काम <strong>{order.assignedToEmployee?.nameNepali || 'अन्य कर्मचारी'}</strong> ले लिनुभएको छ।
-                    </span>
-                  </div>
-                  {isAdmin && (
-                    <div className="flex gap-2">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="flex-1 text-xs"
-                        disabled={dropTask.isPending}
-                        onClick={() => dropTask.mutate()}
-                      >
-                        काम हटाउनुहोस्
-                      </Button>
-                      {nextStage && (
-                        <Button
-                          size="sm"
-                          variant="primary"
-                          className="flex-1 text-xs"
-                          disabled={advanceStage.isPending}
-                          onClick={() => advanceStage.mutate(nextStage)}
-                        >
-                          {nextStage} मा लैजानुहोस्
-                        </Button>
-                      )}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* Private / Internal status chain viewing button */}
-              <Link to={`/order-status/${encodeURIComponent(order.orderNumber)}`} className="block">
-                <Button
-                  variant="outline"
-                  className="w-full text-stone-800"
-                  icon={<Activity size={15} />}
-                >
-                  आन्तरिक स्थिति चेन (Status Chain)
-                </Button>
-              </Link>
-
-              {/* A4 Voucher Preview / Download */}
-              <Button
-                className="w-full"
-                variant="outline"
-                icon={<FileDown size={15} />}
-                onClick={() => setIsVoucherOpen(true)}
-              >
-                डाउनलोड (A4 भौचर)
-              </Button>
-            </div>
-          </Card>
 
           {/* 3. सार्वजनिक ट्र्याकिङ */}
           <Card title="सार्वजनिक ट्र्याकिङ" subtitle="ग्राहकले सुरक्षित रूपमा प्रगति हेर्न सक्छन्" className="p-5">
@@ -429,8 +586,40 @@ export function JobOrderDetailPage() {
       {isVoucherOpen && (
         <OrderVoucherModal order={order} onClose={() => setIsVoucherOpen(false)} />
       )}
+
+      {dispatchModalOpen && (
+        <DispatchBillModal
+          order={order}
+          existingDispatch={viewingDispatch}
+          readOnly={Boolean(viewingDispatch)}
+          autoDownloadPdf={autoDownloadDispatch}
+          onClose={() => {
+            setDispatchModalOpen(false);
+            setViewingDispatch(null);
+            setAutoDownloadDispatch(false);
+          }}
+          onSaved={() => {
+            refetchDispatches();
+            queryClient.invalidateQueries({ queryKey: ['order', id] });
+            queryClient.invalidateQueries({ queryKey: ['orders'] });
+            queryClient.invalidateQueries({ queryKey: ['order-activities', id] });
+          }}
+        />
+      )}
     </div>
   );
 }
 
 function Detail({ label, value }: { label: string; value: React.ReactNode }) { return <div><p className="text-[10px] font-bold uppercase tracking-wide text-stone-500">{label}</p><p className="mt-0.5 font-medium text-stone-900">{value}</p></div>; }
+
+function activityLabel(type: string): string {
+  const labels: Record<string, string> = {
+    order_created: 'अर्डर दर्ता', ownership_taken: 'काम लिइयो', ownership_dropped: 'काम छोडियो',
+    task_assigned: 'काम तोकियो', department_moved: 'अर्को विभागमा पठाइयो', order_completed: 'अर्डर सम्पन्न',
+    status_changed: 'स्थिति परिवर्तन', note_added: 'टिप्पणी', dispatch_generated: 'डिस्प्याच तयार',
+    pdf_downloaded: 'पीडीएफ डाउनलोड', public_link_viewed: 'सार्वजनिक लिंक हेरियो', auth_failed: 'लगइन असफल',
+    partial_dispatched: 'आंशिक ब्याच पठाइयो', partial_received: 'आंशिक ब्याच प्राप्त भयो',
+    order_data_normalized: 'मिति सामान्यीकरण',
+  };
+  return labels[type] || type;
+}

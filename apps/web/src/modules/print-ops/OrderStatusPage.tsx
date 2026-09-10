@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -20,7 +20,6 @@ import {
   AlertCircle,
   Package,
   Share2,
-  Building2,
   ExternalLink,
   ChevronRight,
   ShieldCheck,
@@ -101,11 +100,6 @@ const STAGES: StageStepConfig[] = [
   },
 ];
 
-const getStageIndex = (stage: string): number => {
-  const index = STAGES.findIndex((s) => s.key === stage);
-  return index !== -1 ? index : 0;
-};
-
 const formatTimestamp = (dateStr?: string): string => {
   if (!dateStr) return '';
   try {
@@ -144,6 +138,18 @@ const getStageBadgeColor = (stage: string): string => {
     default:
       return 'bg-stone-100 text-stone-800 border-stone-300';
   }
+};
+
+const activityLabel = (type: string): string => {
+  const labels: Record<string, string> = {
+    order_created: 'अर्डर दर्ता', ownership_taken: 'काम लिइयो', ownership_dropped: 'काम छोडियो',
+    task_assigned: 'काम तोकियो', department_moved: 'अर्को विभागमा पठाइयो', order_completed: 'अर्डर सम्पन्न',
+    status_changed: 'स्थिति परिवर्तन', note_added: 'टिप्पणी', dispatch_generated: 'डिस्प्याच तयार',
+    pdf_downloaded: 'पीडीएफ डाउनलोड', public_link_viewed: 'सार्वजनिक लिंक हेरियो', auth_failed: 'लगइन असफल',
+    partial_dispatched: 'आंशिक ब्याच पठाइयो', partial_received: 'आंशिक ब्याच प्राप्त भयो',
+    order_data_normalized: 'मिति सामान्यीकरण',
+  };
+  return labels[type] || type;
 };
 
 export const OrderStatusPage: React.FC = () => {
@@ -195,7 +201,25 @@ export const OrderStatusPage: React.FC = () => {
     }
   };
 
-  const currentStageIndex = order ? getStageIndex(order.stage) : 0;
+  const displayStages = useMemo<StageStepConfig[]>(() => {
+    if (!order?.workflowTemplate?.steps?.length) return STAGES;
+    return [...order.workflowTemplate.steps]
+      .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0))
+      .map((step) => ({
+        key: step.department?.nameNepali || step.departmentId,
+        nameNepali: step.department?.nameNepali || 'विभाग',
+        nameEnglish: '',
+        deptNepali: step.department?.nameNepali || 'विभाग',
+        deptCode: step.department?.code || step.departmentId,
+        icon: Layers,
+        description: 'कार्यप्रवाहमा परिभाषित उत्पादन चरण।',
+      }));
+  }, [order]);
+  const currentStageIndex = order
+    ? order.status === 'completed'
+      ? Math.max(0, displayStages.length - 1)
+      : Math.max(0, displayStages.findIndex((stage) => stage.deptCode === order.currentDepartmentCode))
+    : 0;
   const isCancelled = order?.stage === 'रद्द';
 
   return (
@@ -443,7 +467,7 @@ export const OrderStatusPage: React.FC = () => {
                     </span>
                   </div>
                   <div className="text-[11px] text-stone-600">
-                    हालको शाखा: <strong>{order.currentDepartmentCode || STAGES[currentStageIndex]?.deptNepali || '—'}</strong>
+                    हालको शाखा: <strong>{displayStages[currentStageIndex]?.deptNepali || order.currentDepartmentCode || '—'}</strong>
                   </div>
                 </div>
               </div>
@@ -482,7 +506,7 @@ export const OrderStatusPage: React.FC = () => {
                     प्रगति स्थिति
                   </span>
                   <span className="text-xs font-black text-teal-700">
-                    {toNepaliDigits(Math.min(100, Math.round(((currentStageIndex + (order.stage === 'सम्पन्न' ? 1 : 0.5)) / STAGES.length) * 100)))}% सम्पन्न
+                    {toNepaliDigits(Math.min(100, Math.round(((currentStageIndex + (order.status === 'completed' ? 1 : 0.5)) / displayStages.length) * 100)))}% सम्पन्न
                   </span>
                 </div>
               </div>
@@ -497,11 +521,11 @@ export const OrderStatusPage: React.FC = () => {
                   <div
                     className="absolute left-6 top-6 h-1 bg-teal-600 transition-all duration-500 -z-0"
                     style={{
-                      width: `${(currentStageIndex / (STAGES.length - 1)) * 100}%`,
+                      width: `${displayStages.length > 1 ? (currentStageIndex / (displayStages.length - 1)) * 100 : 100}%`,
                     }}
                   />
 
-                  {STAGES.map((step, idx) => {
+                  {displayStages.map((step, idx) => {
                     const isPassed = idx < currentStageIndex || order.stage === 'सम्पन्न';
                     const isCurrent = idx === currentStageIndex && order.stage !== 'सम्पन्न';
                     const IconComponent = step.icon;
@@ -549,7 +573,7 @@ export const OrderStatusPage: React.FC = () => {
                             हालको कार्य
                           </span>
                         )}
-                        {isPassed && idx === STAGES.length - 1 && (
+                        {isPassed && idx === displayStages.length - 1 && (
                           <span className="mt-1 bg-green-600 text-white text-[9px] font-bold px-1.5 py-0.2 rounded-full shadow-2xs">
                             सम्पन्न
                           </span>
@@ -562,7 +586,7 @@ export const OrderStatusPage: React.FC = () => {
 
               {/* Vertical Stepper (Mobile) */}
               <div className="block md:hidden space-y-3 pt-2">
-                {STAGES.map((step, idx) => {
+                {displayStages.map((step, idx) => {
                   const isPassed = idx < currentStageIndex || order.stage === 'सम्पन्न';
                   const isCurrent = idx === currentStageIndex && order.stage !== 'सम्पन्न';
                   const IconComponent = step.icon;
@@ -628,14 +652,16 @@ export const OrderStatusPage: React.FC = () => {
                     </h3>
                   </div>
                   <span className="text-[11px] text-stone-500">
-                    कुल रेकर्ड: {toNepaliDigits(activities.length || 1)}
+                    कुल रेकर्ड: {toNepaliDigits(activities.length)}
                   </span>
                 </div>
 
                 {/* Timeline events */}
                 <div className="relative pl-6 space-y-6 before:absolute before:left-2 before:top-2 before:bottom-2 before:w-0.5 before:bg-stone-200">
-                  {/* Render activities from DB */}
-                  {activities.map((act, index) => (
+                  {/* Render activities from DB (latest on top) */}
+                  {[...activities]
+                    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+                    .map((act, index) => (
                     <div key={act.id || index} className="relative group">
                       {/* Timeline dot */}
                       <div className="absolute -left-6 top-0.5 w-4 h-4 rounded-full bg-teal-600 border-2 border-white shadow-2xs" />
@@ -644,11 +670,11 @@ export const OrderStatusPage: React.FC = () => {
                         <div className="flex flex-wrap items-center justify-between gap-1 text-[11px]">
                           <div className="flex items-center gap-2">
                             <span className="font-bold text-stone-900">
-                              {act.department || 'विभाग'}
+                              {act.departmentRecord?.nameNepali || act.department || 'विभाग'}
                             </span>
                             {act.activityType && (
                               <span className="bg-stone-200 text-stone-700 px-1.5 py-0.2 rounded text-[9px] font-semibold">
-                                {act.activityType}
+                                {activityLabel(act.activityType)}
                               </span>
                             )}
                           </div>
@@ -661,9 +687,15 @@ export const OrderStatusPage: React.FC = () => {
                           {act.message}
                         </p>
 
+                        {act.assignedEmployee && (
+                          <p className="text-[10px] font-semibold text-teal-700">
+                            जिम्मेवार: {act.assignedEmployee.nameNepali}
+                          </p>
+                        )}
+
                         {(act.fromStatus || act.toStatus) && (
                           <div className="flex items-center gap-1 text-[10px] text-stone-500">
-                            <span>चरण:</span>
+                            <span>स्थिति:</span>
                             {act.fromStatus && (
                               <span className="line-through">{act.fromStatus}</span>
                             )}
@@ -684,27 +716,6 @@ export const OrderStatusPage: React.FC = () => {
                     </div>
                   ))}
 
-                  {/* Initial creation milestone */}
-                  <div className="relative">
-                    <div className="absolute -left-6 top-0.5 w-4 h-4 rounded-full bg-stone-900 border-2 border-white shadow-2xs" />
-                    <div className="bg-stone-50 border border-stone-200 p-3 rounded space-y-1">
-                      <div className="flex items-center justify-between text-[11px]">
-                        <span className="font-bold text-stone-900">
-                          अर्डर दर्ता (Order Created)
-                        </span>
-                        <span className="text-stone-500 font-mono text-[10px]">
-                          {formatTimestamp(order.createdAt)}
-                        </span>
-                      </div>
-                      <p className="text-xs text-stone-700">
-                        अर्डर प्रणालीमा सफलतापूर्वक दर्ता गरियो र पहिलो उत्पादन चरणका लागि पठाइयो।
-                      </p>
-                      <div className="text-[10px] text-stone-500 flex items-center gap-1">
-                        <Building2 className="w-3 h-3 text-stone-400" />
-                        <span>शाखा: रिसेप्सन तथा ग्राहक सेवा</span>
-                      </div>
-                    </div>
-                  </div>
                 </div>
               </div>
 

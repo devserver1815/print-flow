@@ -32,5 +32,25 @@ body.has-app-modal [data-app-workspace] {
 @container (min-width: 1150px) { .production-card-grid { grid-auto-columns: calc((100% - 36px) / 4); } }
 @container (max-width: 430px) { .production-card-grid { grid-auto-columns: 230px; } }
 
+/* Custom horizontal scrollbar for kanban board */
+.kanban-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 #f1f5f9;
+}
+.kanban-scroll::-webkit-scrollbar {
+  height: 8px;
+}
+.kanban-scroll::-webkit-scrollbar-track {
+  background: #f1f5f9;
+  border-radius: 4px;
+}
+.kanban-scroll::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 4px;
+}
+.kanban-scroll::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
+
 /* Shared voucher control metrics; checkbox and multiline controls keep native sizing. */
 .order-sheet input:not([type="checkbox"]):not([type="radio"]), .order-sheet select { height: 32px; box-sizing: border-box; padding-top: 0; padding-bottom: 0; line-height: normal; }

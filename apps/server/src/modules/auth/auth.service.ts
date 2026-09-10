@@ -3,6 +3,7 @@ import { AppDataSource, isDatabaseConnected } from '../../database/data-source';
 import { EmployeeEntity, UserRole } from '../payroll/employee.entity';
 import { RoleEntity } from '../settings/role.entity';
 import { ModulePermissionEntity } from '../settings/module-permission.entity';
+import { OrderActivityEntity } from '../print-ops/order-activity.entity';
 
 const PASSWORD_ITERATIONS = 210_000;
 const TOKEN_TTL_MS = 1000 * 60 * 60 * 8;
@@ -18,6 +19,20 @@ const tokenSecret = () => {
 };
 
 export class AuthService {
+  private async recordAuthenticationFailure(employee?: EmployeeEntity, reason = 'Invalid credentials'): Promise<void> {
+    requireDatabase();
+    await AppDataSource.transaction(async (manager) => {
+      const repository = manager.getRepository(OrderActivityEntity);
+      await repository.save(repository.create({
+        orderId: null,
+        actorUserId: employee?.id || null,
+        actorName: employee?.nameNepali,
+        activityType: 'auth_failed',
+        message: `Authentication failed: ${reason}.`,
+      }));
+    });
+  }
+
   public hashPassword(password: string): string {
     if (password.length < 10) throw new Error('Password must contain at least 10 characters');
     const salt = crypto.randomBytes(16).toString('hex');
@@ -60,7 +75,10 @@ export class AuthService {
   public async login(identifier: string, password: string) {
     requireDatabase();
     const value = identifier?.trim().toLowerCase();
-    if (!value || !password) throw new Error('Username or email and password are required');
+    if (!value || !password) {
+      await this.recordAuthenticationFailure(undefined, 'missing credentials');
+      throw new Error('Username or email and password are required');
+    }
     const employee = await AppDataSource.getRepository(EmployeeEntity).createQueryBuilder('employee')
       .addSelect('employee.passwordHash')
       .leftJoinAndSelect('employee.department', 'department')
@@ -70,9 +88,18 @@ export class AuthService {
       .orWhere('LOWER(employee.employeeCode) = :value', { value })
       .orWhere('employee.phone = :identifier', { identifier: identifier.trim() })
       .getOne();
-    if (!employee || !employee.isActive) throw new Error('Invalid credentials');
-    if (!employee.roleRecord?.isActive) throw new Error('This employee has no active database role');
-    if (!employee.passwordHash || !this.verifyPassword(password, employee.passwordHash)) throw new Error('Invalid credentials');
+    if (!employee || !employee.isActive) {
+      await this.recordAuthenticationFailure(employee || undefined, employee ? 'inactive employee' : 'unknown account');
+      throw new Error('Invalid credentials');
+    }
+    if (!employee.roleRecord?.isActive) {
+      await this.recordAuthenticationFailure(employee, 'inactive database role');
+      throw new Error('This employee has no active database role');
+    }
+    if (!employee.passwordHash || !this.verifyPassword(password, employee.passwordHash)) {
+      await this.recordAuthenticationFailure(employee, 'invalid password');
+      throw new Error('Invalid credentials');
+    }
     const permissions = await this.getPermissionsForRole(employee.roleRecord.code);
     return { token: this.signToken({ id: employee.id, role: employee.roleRecord.code }), user: this.toSession(employee, permissions) };
   }

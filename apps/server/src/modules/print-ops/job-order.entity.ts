@@ -1,21 +1,39 @@
-import { Entity, Column, Index, ManyToOne, JoinColumn } from 'typeorm';
+import { Entity, Column, Index, ManyToOne, OneToMany, JoinColumn } from 'typeorm';
 import { BaseEntity } from '../common/base.entity';
 import { OrderTypeEntity } from '../settings/order-type.entity';
 import { WorkflowTemplateEntity } from '../settings/workflow-template.entity';
 import { CustomerEntity } from '../settings/customer.entity';
 import { EmployeeEntity } from '../payroll/employee.entity';
 
-export type JobOrderStage = 'नयाँ' | 'डिजाइन' | 'प्लेट' | 'छपाई' | 'फिनिसिङ' | 'सम्पन्न' | 'रद्द';
+// Dynamic workflows may use any department display name as the current stage.
+export type JobOrderStage = string;
 
 @Entity('job_orders')
 export class JobOrderEntity extends BaseEntity {
   @Index()
-  @Column({ type: 'varchar', length: 50, unique: true, name: 'order_number' })
+  @Column({ type: 'varchar', length: 100, unique: true, name: 'order_number' })
   orderNumber: string;
 
   @Index()
-  @Column({ type: 'varchar', length: 64, unique: true, name: 'tracking_code' })
+  @Column({ type: 'varchar', length: 100, unique: true, name: 'tracking_code' })
   trackingCode: string;
+
+  @Index()
+  @Column({ type: 'uuid', name: 'parent_order_id', nullable: true })
+  parentOrderId?: string | null;
+
+  @ManyToOne(() => JobOrderEntity, (order) => order.partialBatches, { nullable: true, onDelete: 'RESTRICT' })
+  @JoinColumn({ name: 'parent_order_id' })
+  parentOrder?: JobOrderEntity | null;
+
+  @OneToMany(() => JobOrderEntity, (order) => order.parentOrder)
+  partialBatches?: JobOrderEntity[];
+
+  @Column({ type: 'boolean', name: 'is_partial', default: false })
+  isPartial: boolean;
+
+  @Column({ type: 'varchar', length: 20, name: 'batch_suffix', nullable: true })
+  batchSuffix?: string | null;
 
   @Column({ type: 'uuid', name: 'order_type_id', nullable: true })
   orderTypeId?: string;
@@ -75,7 +93,7 @@ export class JobOrderEntity extends BaseEntity {
   extraProductionDetails?: Record<string, any>;
 
   @Column({ type: 'uuid', name: 'assigned_to_employee_id', nullable: true })
-  assignedToEmployeeId?: string;
+  assignedToEmployeeId?: string | null;
 
   @ManyToOne(() => EmployeeEntity, { nullable: true, onDelete: 'SET NULL' })
   @JoinColumn({ name: 'assigned_to_employee_id' })

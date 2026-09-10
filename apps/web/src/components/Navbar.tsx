@@ -71,55 +71,71 @@ export const Navbar: React.FC = () => {
           </button>
 
           {showProfileMenu && (
-            <div className="absolute right-0 mt-2 w-64 bg-white rounded-none shadow-xl border border-stone-200 py-2 z-50 animate-fadeIn">
-              {/* Profile Details Header */}
-              <div className="px-4 py-3 border-b border-stone-100">
-                <p className="text-xs font-bold text-stone-900 leading-tight">
-                  {user?.nameNepali}
-                </p>
-                <p className="text-[11px] text-stone-500 mt-0.5 font-mono">
-                  {user?.username ? `@${user.username}` : (user?.phone || user?.employeeCode)}
-                </p>
-                <div className="mt-2 flex items-center gap-1.5">
-                  <span className="px-2 py-0.5 rounded-none text-[10px] font-bold bg-stone-100 text-stone-700 border border-stone-200">
-                    {roleInfo.label}
-                  </span>
-                  <span className="text-[10px] text-stone-400 font-mono">
-                    {user?.employeeCode}
-                  </span>
+            <>
+              {/* Backdrop to close on outside click */}
+              <div className="fixed inset-0 z-40" onClick={() => setShowProfileMenu(false)} />
+              <div className="absolute right-0 top-full mt-2 w-72 bg-white shadow-2xl border border-stone-200 z-50 overflow-hidden" style={{ top: '100%' }}>
+                {/* Avatar + identity header */}
+                <div className={`px-5 py-4 ${roleInfo.tone}`}>
+                  <div className="flex items-center gap-3">
+                    <div className="w-11 h-11 rounded-full bg-white/20 border-2 border-white/40 flex items-center justify-center text-lg font-black text-white shrink-0">
+                      {user?.nameNepali ? user.nameNepali.charAt(0) : <User size={20} />}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold text-white leading-tight truncate">{user?.nameNepali}</p>
+                      <p className="text-[11px] text-white/70 mt-0.5 font-mono truncate">
+                        {user?.username ? `@${user.username}` : (user?.phone || user?.employeeCode)}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="mt-3 flex items-center gap-2">
+                    <span className="px-2 py-0.5 bg-white/20 border border-white/30 text-[10px] font-bold text-white">
+                      {roleInfo.label}
+                    </span>
+                    <span className="text-[10px] text-white/60 font-mono">{user?.employeeCode}</span>
+                  </div>
+                </div>
+
+                {/* Department info */}
+                <div className="px-4 py-2.5 bg-stone-50 border-b border-stone-100 flex items-center gap-2 text-xs text-stone-600">
+                  <ShieldCheck size={13} className="text-stone-400 shrink-0" />
+                  <span className="truncate"><span className="text-stone-400">शाखा: </span><strong className="text-stone-700">{user?.department?.nameNepali || roleInfo.dept}</strong></span>
+                </div>
+
+                {/* Actions */}
+                <div className="py-1">
+                  <button
+                    type="button"
+                    onClick={() => { setShowProfileMenu(false); setShowPasswordSettings(true); }}
+                    className="w-full text-left px-4 py-3 text-xs text-stone-700 hover:bg-stone-50 flex items-center gap-3 transition-colors"
+                  >
+                    <span className="w-7 h-7 rounded-full bg-stone-100 flex items-center justify-center shrink-0">
+                      <SettingsIcon size={13} className="text-stone-500" />
+                    </span>
+                    <div>
+                      <p className="font-semibold">सेटिङ</p>
+                      <p className="text-[10px] text-stone-400 mt-0.5">पासवर्ड परिवर्तन गर्नुहोस्</p>
+                    </div>
+                  </button>
+
+                  <div className="mx-4 border-t border-stone-100" />
+
+                  <button
+                    type="button"
+                    onClick={() => { setShowProfileMenu(false); logout(); }}
+                    className="w-full text-left px-4 py-3 text-xs text-rose-600 hover:bg-rose-50 flex items-center gap-3 transition-colors"
+                  >
+                    <span className="w-7 h-7 rounded-full bg-rose-50 flex items-center justify-center shrink-0">
+                      <LogOut size={13} className="text-rose-500" />
+                    </span>
+                    <div>
+                      <p className="font-semibold">लगआउट</p>
+                      <p className="text-[10px] text-rose-400 mt-0.5">प्रणालीबाट बाहिरिनुहोस्</p>
+                    </div>
+                  </button>
                 </div>
               </div>
-
-              {/* Menu items */}
-              <div className="py-1">
-                <div className="px-4 py-2 text-[11px] text-stone-500 border-b border-stone-50">
-                  शाखा: <strong className="text-stone-700">{user?.department?.nameNepali || roleInfo.dept}</strong>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowProfileMenu(false);
-                    setShowPasswordSettings(true);
-                  }}
-                  className="w-full text-left px-4 py-2.5 text-xs text-stone-700 hover:bg-stone-100 flex items-center gap-2.5 font-semibold transition-colors"
-                >
-                  <SettingsIcon className="w-4 h-4 text-stone-500" />
-                  <span>सेटिङ (पासवर्ड परिवर्तन)</span>
-                </button>
-
-                <button
-                  onClick={() => {
-                    setShowProfileMenu(false);
-                    logout();
-                  }}
-                  className="w-full text-left px-4 py-2.5 text-xs text-rose-600 hover:bg-rose-50 flex items-center gap-2.5 font-semibold transition-colors border-t border-stone-100"
-                >
-                  <LogOut className="w-4 h-4 text-rose-500" />
-                  <span>प्रणालीबाट बाहिरिनुहोस् (लगआउट)</span>
-                </button>
-              </div>
-            </div>
+            </>
           )}
         </div>
       </div>

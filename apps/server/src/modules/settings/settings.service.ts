@@ -8,6 +8,7 @@ import { ProductionMachineEntity } from './machine.entity';
 import { MeasurementUnitEntity } from './measurement-unit.entity';
 import { SetupParameterEntity } from './setup-parameter.entity';
 import { ItemEntity } from './item.entity';
+import { CompanyInfoEntity } from './company-info.entity';
 import { EmployeeEntity } from '../payroll/employee.entity';
 import { ILike } from 'typeorm';
 
@@ -704,12 +705,11 @@ export class SettingsService {
       const repo = AppDataSource.getRepository(EmployeeEntity);
       const emp = await repo.findOneBy({ id });
       if (!emp) throw new Error('कर्मचारी फेला परेन');
-      try {
-        await AppDataSource.query('UPDATE "departments" SET "department_head_id" = NULL WHERE "department_head_id" = $1', [id]);
-      } catch {
-        // Ignore if department_head_id column doesn't exist
-      }
-      await repo.delete(id);
+      await AppDataSource.transaction(async (manager) => {
+        await manager.query('UPDATE "departments" SET "head_user_id" = NULL WHERE "head_user_id" = $1', [id]);
+        emp.isActive = false;
+        await manager.getRepository(EmployeeEntity).softRemove(emp);
+      });
       return true;
     }
     throw new Error('Database connection is unavailable');
@@ -1112,6 +1112,104 @@ export class SettingsService {
     if (!template) throw new Error('कार्यप्रवाह ढाँचा फेला परेन');
     template.isActive = false;
     await repo.save(template);
+  }
+
+  // -------------------------------------------------------------------
+  // Company Info & Dispatch Metadata (कम्पनी विवरण तथा डिस्प्याच कन्स्ट्यान्टहरू)
+  // -------------------------------------------------------------------
+  async getCompanyInfoMap(): Promise<Record<string, string>> {
+    const fallback: Record<string, string> = {
+      company_name: 'प्रिन्टफ्लो डिजिटल प्रेस',
+      company_name_en: 'PrintFlow Digital Press',
+      address: 'काठमाडौं, नेपाल',
+      dispatch_from: 'मुख्य शाखा, काठमाडौं',
+      pan: '६००००००००',
+      vat: '६००००००००',
+      phone: '०१-४४०००००, ९८००००००००',
+      email: 'info@printflow.com',
+      website: 'www.printflow.com',
+      dispatch_prefix: 'DB-२०८१-',
+      dispatch_suffix: '',
+      dispatch_sn_pad: '3',
+      dispatch_terms: 'यो कागजात प्रिन्टफ्लो कम्प्युटर प्रणालीबाट उत्पन्न गरिएको आधिकारीक डिस्प्याच चलानी बिल हो।',
+      authorized_signatory_name: 'अधिकारिक प्रतिनिधि',
+    };
+
+    if (!isDatabaseConnected && !AppDataSource.isInitialized) {
+      return fallback;
+    }
+
+    try {
+      const repo = AppDataSource.getRepository(CompanyInfoEntity);
+      const rows = await repo.find();
+      const map: Record<string, string> = { ...fallback };
+      for (const r of rows) {
+        map[r.key] = r.value ?? '';
+      }
+      return map;
+    } catch (err) {
+      console.error('Error fetching company info:', err);
+      return fallback;
+    }
+  }
+
+  async updateCompanyInfo(entries: Record<string, string>): Promise<Record<string, string>> {
+    if (!isDatabaseConnected && !AppDataSource.isInitialized) throw new Error('डाटाबेस जडान उपलब्ध छैन');
+    const repo = AppDataSource.getRepository(CompanyInfoEntity);
+
+    for (const [key, value] of Object.entries(entries)) {
+      if (!key || typeof key !== 'string') continue;
+      const cleanKey = key.trim();
+      if (!cleanKey) continue;
+      const stringVal = value !== null && value !== undefined ? String(value) : '';
+
+      const existing = await repo.findOne({ where: { key: cleanKey } });
+      if (existing) {
+        existing.value = stringVal;
+        await repo.save(existing);
+      } else {
+        const item = repo.create({ key: cleanKey, value: stringVal });
+        await repo.save(item);
+      }
+    }
+
+    return this.getCompanyInfoMap();
+  }
+
+  async getNextDispatchNumberPreview(): Promise<{ nextNumber: string; prefix: string; suffix: string; sn: number }> {
+    const info = await this.getCompanyInfoMap();
+    const prefix = info.dispatch_prefix ?? 'DB-२०८१-';
+    const suffix = info.dispatch_suffix ?? '';
+    const padLength = Math.max(1, parseInt(info.dispatch_sn_pad || '3', 10) || 3);
+
+    let sn = 1;
+    if (isDatabaseConnected || AppDataSource.isInitialized) {
+      try {
+        const seqResult = await AppDataSource.query(
+          "SELECT last_value, is_called FROM dispatch_order_number_seq;"
+        );
+        if (seqResult && seqResult[0]) {
+          const lastVal = Number(seqResult[0].last_value) || 0;
+          const isCalled = seqResult[0].is_called;
+          sn = isCalled ? lastVal + 1 : lastVal;
+        }
+      } catch {
+        sn = 1;
+      }
+    }
+
+    const toNepaliDigits = (num: number | string) =>
+      String(num).replace(/[0-9]/g, (d) => ['०', '१', '२', '३', '४', '५', '६', '७', '८', '९'][parseInt(d, 10)]);
+
+    const padded = toNepaliDigits(String(sn).padStart(padLength, '0'));
+    const nextNumber = `${prefix}${padded}${suffix}`;
+
+    return {
+      nextNumber,
+      prefix,
+      suffix,
+      sn,
+    };
   }
 }
 

@@ -128,6 +128,14 @@ export const router = createBrowserRouter([
         ),
       },
       {
+        path: 'orders/:id/edit',
+        element: (
+          <ProtectedRoute permission="orders.create">
+            <NewOrderPage />
+          </ProtectedRoute>
+        ),
+      },
+      {
         path: 'all-orders',
         element: <Navigate to="/orders" replace />,
       },
@@ -173,6 +181,8 @@ export const router = createBrowserRouter([
       { path: 'setup/page-sizes', element: <ProtectedRoute permission="setup.manage"><SetupPage section="page-sizes" /></ProtectedRoute> },
       { path: 'setup/stages', element: <ProtectedRoute permission="setup.manage"><StageTemplatesPage /></ProtectedRoute> },
       { path: 'setup/workflow-stages', element: <Navigate to="/setup/stages" replace /> },
+      { path: 'setup/company-info', element: <ProtectedRoute permission="setup.manage"><SetupPage section="company-info" /></ProtectedRoute> },
+      { path: 'metadata', element: <Navigate to="/setup/company-info" replace /> },
       {
         path: 'setup',
         element: <Navigate to="/setup/finishing" replace />,

@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, Link, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
   Save,
@@ -27,6 +27,14 @@ import {
 export const NewOrderPage: React.FC = () => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { id } = useParams<{ id: string }>();
+  const isEdit = Boolean(id);
+
+  const { data: existingOrder, isLoading: isLoadingExisting } = useQuery({
+    queryKey: ['order', id],
+    queryFn: () => api.getOrderById(id!),
+    enabled: isEdit,
+  });
 
   // Template Type Switcher ('print-order' or 'product-order')
   const [templateType, setTemplateType] = useState<OrderTemplateType>('print-order');
@@ -132,6 +140,89 @@ export const NewOrderPage: React.FC = () => {
   const [printFormData, setPrintFormData] = useState<PrintOrderFormData>(defaultPrintOrderFormData);
   const [productFormData, setProductFormData] = useState<ProductOrderFormData>(defaultProductOrderFormData);
 
+  // Pre-fill form state when in edit mode
+  useEffect(() => {
+    if (!existingOrder) return;
+    const details = existingOrder.extraProductionDetails || {};
+    const isProduct =
+      details.templateType === 'product-order' ||
+      existingOrder.paperType === 'सामान / स्टोर आपूर्ति' ||
+      existingOrder.orderNumber?.startsWith('PRD');
+
+    setTemplateType(isProduct ? 'product-order' : 'print-order');
+    setSelectedCustomerId(existingOrder.customerId || null);
+
+    const cf = details.customerForm || {};
+    setCustomerForm({
+      companyName: cf.companyName || existingOrder.customerName || '',
+      contactPerson: cf.contactPerson || existingOrder.customer?.contactPerson || '',
+      mobile: cf.mobile || existingOrder.phone || '',
+      pan: cf.pan || existingOrder.customer?.pan || '',
+      email: cf.email || existingOrder.customer?.email || '',
+      address: cf.address || existingOrder.customer?.address || '',
+    });
+
+    if (isProduct) {
+      setProductFormData({
+        ...defaultProductOrderFormData,
+        orderTitle: existingOrder.jobTitle || '',
+        jobTitle: existingOrder.jobTitle || '',
+        workflowTemplateId: existingOrder.workflowTemplateId || '',
+        priority: (existingOrder.priority as 'standard' | 'rush' | 'urgent') || 'standard',
+        orderDate: details.orderDate || existingOrder.deliveryDate || '',
+        dueDate: existingOrder.deliveryDate || details.dueDate || '',
+        deliveryAddress: details.deliveryAddress || cf.address || '',
+        specialInstructions: details.specialInstructions || existingOrder.notes || '',
+        rows: (existingOrder.productionItems && existingOrder.productionItems.length > 0)
+          ? existingOrder.productionItems.map((item: any, idx: number) => ({
+              sn: idx + 1,
+              description: item.description || item.title || '',
+              quantity: String(item.quantity ?? ''),
+              unit: item.unit || 'थान',
+              source: item.source || '',
+              remarks: item.remarks || '',
+            }))
+          : defaultProductOrderFormData.rows,
+        signatures: details.signatures || defaultProductOrderFormData.signatures,
+      });
+    } else {
+      setPrintFormData({
+        ...defaultPrintOrderFormData,
+        jobTitle: existingOrder.jobTitle || '',
+        workflowTemplateId: existingOrder.workflowTemplateId || '',
+        priority: (existingOrder.priority as 'standard' | 'rush' | 'urgent') || 'standard',
+        quantity: existingOrder.quantity || 1000,
+        orderDate: details.orderDate || '',
+        dueDate: existingOrder.deliveryDate || details.dueDate || '',
+        measurementUnit: details.measurementUnit || defaultPrintOrderFormData.measurementUnit,
+        preparedSize: details.preparedSize || defaultPrintOrderFormData.preparedSize,
+        selectedMachine: details.selectedMachine || details.machine || '',
+        printMaterial: details.printMaterial || defaultPrintOrderFormData.printMaterial,
+        orderType: details.orderType || defaultPrintOrderFormData.orderType,
+        orderNature: details.orderNature || defaultPrintOrderFormData.orderNature,
+        workflow: details.workflow || defaultPrintOrderFormData.workflow,
+        finishing: details.finishing || defaultPrintOrderFormData.finishing,
+        signatures: details.signatures || defaultPrintOrderFormData.signatures,
+        specialInstructions: details.specialInstructions || existingOrder.notes || '',
+        specRows: (existingOrder.productionItems && existingOrder.productionItems.length > 0)
+          ? existingOrder.productionItems.map((item: any) => ({
+              description: item.description || item.title || '',
+              paperQuality: item.paperQuality || item.paper || existingOrder.paperType || '',
+              fullSheetSize: item.fullSheetSize || '',
+              gsm: item.gsm || '',
+              paperQuantity: item.paperQuantity || '',
+              cutSize: item.cutSize || '',
+              impressions: item.impressions || '',
+              plateCount: item.plateCount || '',
+              color: item.color || '',
+              machineName: item.machineName || '',
+              remarks: item.remarks || '',
+            }))
+          : defaultPrintOrderFormData.specRows,
+      });
+    }
+  }, [existingOrder]);
+
   // Client display summary for vouchers
   const clientAndContactDisplay = useMemo(() => {
     const name = customerForm.companyName.trim()
@@ -145,9 +236,10 @@ export const NewOrderPage: React.FC = () => {
   }, [customerForm]);
 
   const orderNumberPreview = useMemo(() => {
+    if (isEdit && existingOrder?.orderNumber) return existingOrder.orderNumber;
     const prefix = templateType === 'print-order' ? 'JO-२०८१' : 'PRD-२०८१';
     return `${prefix}-${Math.floor(100 + Math.random() * 900)}`;
-  }, [templateType]);
+  }, [templateType, isEdit, existingOrder]);
 
   const createOrderMutation = useMutation({
     mutationFn: api.createOrder,
@@ -159,6 +251,20 @@ export const NewOrderPage: React.FC = () => {
     },
     onError: (err: any) => {
       alert(err.message || 'अर्डर दर्ता गर्न सकिएन');
+    },
+  });
+
+  const updateOrderMutation = useMutation({
+    mutationFn: (payload: Partial<any>) => api.updateOrder(id!, payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['orders'] });
+      queryClient.invalidateQueries({ queryKey: ['order', id] });
+      queryClient.invalidateQueries({ queryKey: ['order-activities', id] });
+      alert('अर्डर विवरण सफलतापूर्वक अध्यावधिक गरियो!');
+      navigate(`/orders/${id}`);
+    },
+    onError: (err: any) => {
+      alert(err.message || 'अर्डर अध्यावधिक गर्न सकिएन');
     },
   });
 
@@ -212,15 +318,14 @@ export const NewOrderPage: React.FC = () => {
         ? printFirstStep.department?.code || departments.find((d) => d.id === printFirstStep.departmentId)?.code || 'design'
         : 'design';
 
-      createOrderMutation.mutate({
+      const printPayload = {
         customerId,
         customerName,
         phone: customerForm.mobile || '',
         jobTitle: printFormData.jobTitle.trim(),
         paperType: printFormData.specRows[0]?.paperQuality || 'आर्ट पेपर',
         quantity: Number(printFormData.quantity || 1),
-        stage: 'नयाँ',
-        currentDepartmentCode: initialDept,
+        ...(!isEdit ? { stage: 'नयाँ' as const, currentDepartmentCode: initialDept } : {}),
         workflowTemplateId: printFormData.workflowTemplateId || undefined,
         priority: printFormData.priority,
         deliveryDate: printFormData.dueDate,
@@ -241,7 +346,13 @@ export const NewOrderPage: React.FC = () => {
           signatures: printFormData.signatures,
         },
         notes: printFormData.specialInstructions || '',
-      });
+      };
+
+      if (isEdit) {
+        updateOrderMutation.mutate(printPayload);
+      } else {
+        createOrderMutation.mutate(printPayload);
+      }
     } else {
       // PRODUCT ORDER SUBMISSION
       const rawTitle = (productFormData.orderTitle || productFormData.jobTitle || '').trim();
@@ -265,15 +376,14 @@ export const NewOrderPage: React.FC = () => {
         ? productFirstStep.department?.code || departments.find((d) => d.id === productFirstStep.departmentId)?.code || 'store'
         : 'store';
 
-      createOrderMutation.mutate({
+      const productPayload = {
         customerId,
         customerName,
         phone: customerForm.mobile || '',
         jobTitle: rawTitle,
         paperType: 'सामान / स्टोर आपूर्ति',
         quantity: activeProductRows.length,
-        stage: 'नयाँ',
-        currentDepartmentCode: initialDept,
+        ...(!isEdit ? { stage: 'नयाँ' as const, currentDepartmentCode: initialDept } : {}),
         workflowTemplateId: productFormData.workflowTemplateId || undefined,
         priority: productFormData.priority,
         deliveryDate: productFormData.dueDate,
@@ -288,9 +398,19 @@ export const NewOrderPage: React.FC = () => {
           signatures: productFormData.signatures,
         },
         notes: productFormData.specialInstructions || '',
-      });
+      };
+
+      if (isEdit) {
+        updateOrderMutation.mutate(productPayload);
+      } else {
+        createOrderMutation.mutate(productPayload);
+      }
     }
   };
+
+  if (isEdit && isLoadingExisting) {
+    return <div className="p-8 text-sm text-stone-500">अर्डर विवरण लोड हुँदैछ...</div>;
+  }
 
   return (
     <div className="space-y-4 w-full pb-14">
@@ -300,14 +420,16 @@ export const NewOrderPage: React.FC = () => {
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pb-3 border-b border-stone-300">
         <div>
           <Link
-            to="/orders"
+            to={isEdit ? `/orders/${id}` : '/orders'}
             className="inline-flex items-center gap-1 text-xs font-bold text-stone-700 hover:text-stone-950 hover:underline mb-1"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
-            <span>अर्डर सूचीमा फर्कनुहोस्</span>
+            <span>{isEdit ? 'अर्डर विवरणमा फर्कनुहोस्' : 'अर्डर सूचीमा फर्कनुहोस्'}</span>
           </Link>
           <h1 className="text-xl font-black text-stone-900 tracking-tight flex items-center gap-2">
-            नयाँ अर्डर दर्ता (New Order)
+            {isEdit
+              ? `जब अर्डर सम्पादन (${existingOrder?.orderNumber || ''})`
+              : 'नयाँ अर्डर दर्ता (New Order)'}
           </h1>
         </div>
 
@@ -550,7 +672,7 @@ export const NewOrderPage: React.FC = () => {
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => navigate('/orders')}
+              onClick={() => navigate(isEdit ? `/orders/${id}` : '/orders')}
               className="px-4 py-2 border border-stone-400 text-stone-700 hover:bg-stone-100 text-xs font-bold rounded-none transition-colors"
             >
               रद्द गर्नुहोस्
@@ -558,11 +680,15 @@ export const NewOrderPage: React.FC = () => {
 
             <button
               type="submit"
-              disabled={createOrderMutation.isPending}
+              disabled={createOrderMutation.isPending || updateOrderMutation.isPending}
               className="inline-flex items-center gap-1.5 px-5 py-2 bg-stone-950 text-white hover:bg-stone-800 text-xs font-bold rounded-none shadow-xs disabled:opacity-50 transition-colors"
             >
               <Save className="w-3.5 h-3.5" />
-              <span>{createOrderMutation.isPending ? 'दर्ता हुँदैछ...' : 'अर्डर दर्ता गर्नुहोस्'}</span>
+              <span>
+                {isEdit
+                  ? (updateOrderMutation.isPending ? 'सुरक्षित गर्दै...' : 'परिवर्तन सुरक्षित गर्नुहोस्')
+                  : (createOrderMutation.isPending ? 'दर्ता हुँदैछ...' : 'अर्डर दर्ता गर्नुहोस्')}
+              </span>
             </button>
           </div>
         </div>

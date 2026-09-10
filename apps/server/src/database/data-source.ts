@@ -13,32 +13,21 @@ export async function initDatabase(): Promise<boolean> {
     isDatabaseConnected = true;
     console.log('✅ [Database] PostgreSQL connected successfully (UTF-8 Devanagari enabled)');
 
-    // Execute pending TypeORM migrations
-    try {
-      console.log('🔄 [Database] Checking and executing pending migrations...');
-      const migrations = await AppDataSource.runMigrations();
-      if (migrations.length > 0) {
-        console.log(`✅ [Database] Executed ${migrations.length} migration(s):`, migrations.map((m) => m.name));
-      } else {
-        console.log('✅ [Database] All migrations are up to date.');
-      }
-    } catch (migErr: any) {
-      console.error('⚠️ [Database Migration Warning]', migErr.message);
+    // Schema integrity is mandatory: never serve against a partially migrated database.
+    console.log('🔄 [Database] Checking and executing pending migrations...');
+    const migrations = await AppDataSource.runMigrations();
+    if (migrations.length > 0) {
+      console.log(`✅ [Database] Executed ${migrations.length} migration(s):`, migrations.map((m) => m.name));
+    } else {
+      console.log('✅ [Database] All migrations are up to date.');
     }
 
-    // Seed master enterprise data (departments, employees, units, machines, order types, accounts)
-    try {
-      await seedDatabase();
-    } catch (seedErr: any) {
-      console.error('⚠️ [Database Seeding Warning]', seedErr.message);
-    }
+    await seedDatabase();
 
     return true;
   } catch (error: any) {
     isDatabaseConnected = false;
-    console.warn(
-      `⚠️  [Database Notice] PostgreSQL not reachable (${error.message}). Continuing with resilient in-memory domain storage.`
-    );
-    return false;
+    console.error(`❌ [Database] PostgreSQL initialization failed: ${error.message}`);
+    throw error;
   }
 }

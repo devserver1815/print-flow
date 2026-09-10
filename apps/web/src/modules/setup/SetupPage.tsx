@@ -46,13 +46,14 @@ import { Modal } from '../../components/Modal';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { TableToolbar } from '../../components/TableToolbar';
 import { t, formatNepaliCurrency, toNepaliDigits } from '../../locales/i18n';
+import { CompanyInfoTab } from './CompanyInfoTab';
 
-type SetupTab = 'items' | 'finishing' | 'machines' | 'units' | 'page-sizes' | 'clients' | 'staff' | 'permissions';
+type SetupTab = 'items' | 'finishing' | 'machines' | 'units' | 'page-sizes' | 'company-info' | 'clients' | 'staff' | 'permissions';
 
 export const SetupPage: React.FC<{ section?: SetupTab; embedded?: boolean }> = ({ section, embedded = false }) => {
   const [searchParams, setSearchParams] = useSearchParams();
   const urlTab = searchParams.get('tab');
-  const activeTab: SetupTab = section || (['finishing', 'machines', 'units', 'page-sizes', 'clients'].includes(urlTab || '') ? urlTab as SetupTab : 'finishing');
+  const activeTab: SetupTab = section || (['finishing', 'machines', 'units', 'page-sizes', 'company-info', 'clients'].includes(urlTab || '') ? urlTab as SetupTab : 'finishing');
   const handleTabChange = (tab: SetupTab) => setSearchParams({ tab });
   const queryClient = useQueryClient();
   const { user, hasPermission } = useAuth();
@@ -715,7 +716,32 @@ export const SetupPage: React.FC<{ section?: SetupTab; embedded?: boolean }> = (
   if (!section && urlTab === 'permissions') return <Navigate to="/permissions" replace />;
   return (
     <div className="space-y-6">
-      {!embedded && <PageHeader title={section === 'staff' ? t.setup.tabs.staff : section === 'permissions' ? t.rearrangement.permissions : section === 'page-sizes' ? 'कागज / पेज साइज व्यवस्थापन' : t.setup.title} subtitle={section === 'staff' ? t.rearrangement.employeeSubtitle : section === 'permissions' ? t.rearrangement.permissionSubtitle : section === 'page-sizes' ? 'कागजको तयारी तथा फूल सिट साइजहरूको सूची र व्यवस्थापन' : t.setup.subtitle} />}
+      {!embedded && (
+        <PageHeader
+          title={
+            section === 'staff'
+              ? t.setup.tabs.staff
+              : section === 'permissions'
+              ? t.rearrangement.permissions
+              : section === 'page-sizes'
+              ? 'कागज / पेज साइज व्यवस्थापन'
+              : section === 'company-info'
+              ? 'कम्पनी विवरण तथा मेटाडाटा'
+              : t.setup.title
+          }
+          subtitle={
+            section === 'staff'
+              ? t.rearrangement.employeeSubtitle
+              : section === 'permissions'
+              ? t.rearrangement.permissionSubtitle
+              : section === 'page-sizes'
+              ? 'कागजको तयारी तथा फूल सिट साइजहरूको सूची र व्यवस्थापन'
+              : section === 'company-info'
+              ? 'छापाखानाको आधारभूत विवरण, स्थायी लेखा नं. तथा चलानी नम्बर ढाँचा व्यवस्थापन'
+              : t.setup.subtitle
+          }
+        />
+      )}
 
       {/* Non-Admin Informational Banner */}
       {!isAdmin && (
@@ -728,9 +754,27 @@ export const SetupPage: React.FC<{ section?: SetupTab; embedded?: boolean }> = (
         </div>
       )}
 
-      {!section && <div className="flex border-b border-stone-200 gap-2 overflow-x-auto">
-        {(['finishing', 'machines', 'units', 'page-sizes', 'clients'] as const).map(tab => <button key={tab} onClick={() => handleTabChange(tab)} className={activeTab === tab ? 'px-4 py-3 border-b-2 border-stone-900 font-bold' : 'px-4 py-3 text-stone-500'}>{tab === 'page-sizes' ? 'कागज / पेज साइज' : t.setup.tabs[tab]}</button>)}
-      </div>}
+      {!section && (
+        <div className="flex border-b border-stone-200 gap-2 overflow-x-auto">
+          {(['finishing', 'machines', 'units', 'page-sizes', 'company-info', 'clients'] as const).map((tab) => (
+            <button
+              key={tab}
+              onClick={() => handleTabChange(tab)}
+              className={
+                activeTab === tab
+                  ? 'px-4 py-3 border-b-2 border-stone-900 font-bold text-stone-900'
+                  : 'px-4 py-3 text-stone-500 hover:text-stone-900'
+              }
+            >
+              {tab === 'page-sizes'
+                ? 'कागज / पेज साइज'
+                : tab === 'company-info'
+                ? 'कम्पनी विवरण (Metadata)'
+                : t.setup.tabs[tab]}
+            </button>
+          ))}
+        </div>
+      )}
       {/* ============================================================= */}
       {/* TAB 1: ITEMS MANAGEMENT (वस्तु तथा सामग्री: SKU, ACC_CODE)     */}
       {/* ============================================================= */}
@@ -1517,6 +1561,13 @@ export const SetupPage: React.FC<{ section?: SetupTab; embedded?: boolean }> = (
             </div>
           )}
         </div>
+      )}
+
+      {/* ============================================================= */}
+      {/* TAB: COMPANY INFO & METADATA (कम्पनी विवरण तथा मेटाडाटा)       */}
+      {/* ============================================================= */}
+      {activeTab === 'company-info' && (
+        <CompanyInfoTab isAdmin={isAdmin} />
       )}
 
       {/* ============================================================= */}

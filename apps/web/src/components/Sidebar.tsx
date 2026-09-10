@@ -84,6 +84,7 @@ export const Sidebar: React.FC = () => {
         { to: '/setup/units', label: t.setup.tabs.units, icon: Ruler, permission: 'setup.manage' },
         { to: '/setup/page-sizes', label: 'कागज / पेज साइज', icon: FileText, permission: 'setup.manage' },
         { to: '/setup/stages', label: 'कार्यप्रवाह चरण ढाँचा', icon: GitFork, permission: 'setup.manage' },
+        { to: '/setup/company-info', label: 'कम्पनी विवरण (Metadata)', icon: Building2, permission: 'setup.manage' },
       ],
     },
   ];

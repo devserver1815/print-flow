@@ -165,6 +165,10 @@ export interface JobOrder {
   id: string;
   orderNumber: string;
   trackingCode?: string;
+  parentOrderId?: string | null;
+  parentOrder?: JobOrder | null;
+  isPartial?: boolean;
+  batchSuffix?: string | null;
   orderTypeId?: string;
   workflowTemplateId?: string;
   workflowTemplate?: WorkflowTemplate;
@@ -180,25 +184,75 @@ export interface JobOrder {
   phone?: string;
   paperType: string;
   quantity: number;
-  stage: 'नयाँ' | 'डिजाइन' | 'प्लेट' | 'छपाई' | 'फिनिसिङ' | 'सम्पन्न' | 'रद्द';
+  stage: string;
   currentDepartmentCode?: string;
   status?: string;
   priority?: string;
   deliveryDate?: string;
   productionItems?: any[];
   extraProductionDetails?: any;
-  assignedToEmployeeId?: string;
+  assignedToEmployeeId?: string | null;
   assignedToEmployee?: Employee;
   notes?: string;
   createdAt: string;
 }
 
-export interface OrderActivity {
+export interface DispatchItem {
+  sn: number;
+  product: string;
+  quantity: number | string;
+  unit?: string;
+  rate?: string;
+  amount?: string;
+  remarks?: string;
+}
+
+export interface DispatchOrder {
   id: string;
   orderId: string;
-  actorUserId?: string;
+  order?: JobOrder;
+  dispatchNumber: string;
+  dispatchDate: string;
+  createdByUserId?: string | null;
+  createdByName: string;
+  transportMode?: string;
+  approxDistance?: string;
+  transactionType?: string;
+  documentDetails?: string;
+  transportIdName?: string;
+  transportDocNo?: string;
+  vehicleNumber?: string;
+  driverName?: string;
+  driverPhone?: string;
+  fromName: string;
+  fromPan?: string;
+  fromAddress?: string;
+  fromDispatchFrom?: string;
+  toName: string;
+  toPan?: string;
+  toAddress?: string;
+  toShipTo?: string;
+  items: DispatchItem[];
+  totalQuantity: number;
+  notes?: string;
+  receiverSignatureName?: string;
+  authorizedSignatureName?: string;
+  status: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface OrderActivity {
+  id: string;
+  orderId?: string | null;
+  actorUserId?: string | null;
   actorName?: string;
+  assignedEmployeeId?: string | null;
+  assignedEmployee?: Employee;
   department?: string;
+  departmentRecord?: Department;
+  fromDepartmentRecord?: Department;
+  toDepartmentRecord?: Department;
   activityType: string;
   message: string;
   fromDepartment?: string;
@@ -213,11 +267,13 @@ export interface PublicOrderStatus {
   jobTitle: string;
   paperType: string;
   quantity: number;
-  stage: JobOrder['stage'];
+  stage: string;
   status: string;
+  currentDepartmentCode?: string;
+  workflowStages: Array<{ code: string; name: string }>;
   deliveryDate?: string;
   createdAt: string;
-  timeline: Array<{ stage: string; occurredAt: string }>;
+  timeline: Array<{ activityType: string; stage: string; departmentCode?: string; occurredAt: string }>;
 }
 
 
@@ -484,6 +540,13 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(data),
     }),
+  updateOrder: (id: string, data: Partial<JobOrder>) =>
+    fetchJson<JobOrder>(`${BASE_URL}/print-ops/orders/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    }),
+  getOrderEditLogs: (id: string) =>
+    fetchJson<any[]>(`${BASE_URL}/print-ops/orders/${id}/edit-logs`),
   updateOrderStatus: (id: string, stage: string) =>
     fetchJson<JobOrder>(`${BASE_URL}/print-ops/orders/${id}/status`, {
       method: 'PATCH',
@@ -495,8 +558,31 @@ export const api = {
     fetchJson<JobOrder>(`${BASE_URL}/print-ops/orders/${id}/assignment`, { method: 'PATCH', body: JSON.stringify({ employeeId }) }),
   dropOrderOwnership: (id: string) =>
     fetchJson<JobOrder>(`${BASE_URL}/print-ops/orders/${id}/ownership`, { method: 'DELETE' }),
-  moveOrderToDepartment: (id: string, departmentCode: string) =>
-    fetchJson<JobOrder>(`${BASE_URL}/print-ops/orders/${id}/department`, { method: 'PATCH', body: JSON.stringify({ departmentCode }) }),
+  moveOrderToNextDepartment: (id: string) =>
+    fetchJson<JobOrder>(`${BASE_URL}/print-ops/orders/${id}/department`, { method: 'PATCH' }),
+  partialAdvanceOrder: (id: string, data: { remarks: string; partialQuantity?: number }) =>
+    fetchJson<JobOrder>(`${BASE_URL}/print-ops/orders/${id}/partial-advance`, {
+      method: 'POST',
+      body: JSON.stringify({ remarks: data.remarks, partial_quantity: data.partialQuantity }),
+    }),
+  recordDispatchGenerated: (id: string) =>
+    fetchJson<OrderActivity>(`${BASE_URL}/print-ops/orders/${id}/dispatch`, { method: 'POST' }),
+  getOrderDispatches: (orderId: string) =>
+    fetchJson<DispatchOrder[]>(`${BASE_URL}/print-ops/orders/${orderId}/dispatches`),
+  createDispatchOrder: (orderId: string, data: Partial<DispatchOrder> & { markCompleted?: boolean }) =>
+    fetchJson<DispatchOrder>(`${BASE_URL}/print-ops/orders/${orderId}/dispatches`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  getDispatchById: (dispatchId: string) =>
+    fetchJson<DispatchOrder>(`${BASE_URL}/print-ops/dispatches/${dispatchId}`),
+  updateDispatchOrder: (dispatchId: string, data: Partial<DispatchOrder>) =>
+    fetchJson<DispatchOrder>(`${BASE_URL}/print-ops/dispatches/${dispatchId}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    }),
+  recordPdfDownloaded: (id: string) =>
+    fetchJson<OrderActivity>(`${BASE_URL}/print-ops/orders/${id}/events/pdf-downloaded`, { method: 'POST' }),
   addOrderNote: (id: string, note: string) =>
     fetchJson<OrderActivity>(`${BASE_URL}/print-ops/orders/${id}/activities`, { method: 'POST', body: JSON.stringify({ note }) }),
 
@@ -512,4 +598,17 @@ export const api = {
   // Drafted Lists (unrecorded customers & products)
   getDraftedLists: (type?: string) =>
     fetchJson<any[]>(`${BASE_URL}/print-ops/drafted-lists${type ? `?type=${encodeURIComponent(type)}` : ''}`),
+
+  // Company Info & Metadata
+  getCompanyInfo: () =>
+    fetchJson<Record<string, string>>(`${BASE_URL}/settings/company-info`),
+  updateCompanyInfo: (data: Record<string, string>) =>
+    fetchJson<Record<string, string>>(`${BASE_URL}/settings/company-info`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  getDispatchNumberPreview: () =>
+    fetchJson<{ nextNumber: string; prefix: string; suffix: string; sn: number }>(
+      `${BASE_URL}/settings/company-info/dispatch-number-preview`
+    ),
 };

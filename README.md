@@ -1,4 +1,10 @@
-# React + TypeScript + Vite
+# PrintFlow
+
+PrintFlow is a React, Express, TypeORM, and PostgreSQL application for print-production order management.
+
+See [Job Order Production Flow and Database Audit](docs/order-production-workflow.md) for the implemented workflow rules, authorization behavior, activity records, API effects, and involved database fields.
+
+## Frontend development notes
 
 This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
 

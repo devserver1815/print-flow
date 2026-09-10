@@ -83,4 +83,11 @@ router.get('/permissions', (req, res) => settingsController.getPermissions(req, 
 router.put('/permissions/:role', requireRole(['admin']), (req, res) => settingsController.updateRolePermissions(req, res));
 router.post('/permissions/reset', requireRole(['admin']), (req, res) => settingsController.resetRolePermissions(req, res));
 
+// -------------------------------------------------------------
+// Company Info & Dispatch Metadata (कम्पनी विवरण तथा डिस्प्याच कन्स्ट्यान्टहरू)
+// -------------------------------------------------------------
+router.get('/company-info', (req, res) => settingsController.getCompanyInfo(req, res));
+router.post('/company-info', requireRole(['admin']), (req, res) => settingsController.updateCompanyInfo(req, res));
+router.get('/company-info/dispatch-number-preview', (req, res) => settingsController.getNextDispatchNumberPreview(req, res));
+
 export const settingsRouter = router;

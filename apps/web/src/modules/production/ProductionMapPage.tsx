@@ -1,6 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowRight, CheckCircle, Clock, Package, Search, UserCheck, UserMinus, UserPlus, X } from 'lucide-react';
+import { ArrowRight, CheckCircle, Clock, GitBranch, Package, Search, UserCheck, UserMinus, UserPlus, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { api, Department, JobOrder, Employee } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
@@ -10,6 +10,7 @@ import { Modal } from '../../components/Modal';
 import { PageHeader } from '../../components/PageHeader';
 import { getDueTiming } from '../../utils/dueTiming';
 import { toNepaliDigits } from '../../locales/i18n';
+import { DispatchBillModal } from '../print-ops/DispatchBillModal';
 
 const priorityRank: Record<string, number> = { urgent: 0, rush: 1, standard: 2 };
 const orderSort = (a: JobOrder, b: JobOrder) => {
@@ -23,31 +24,48 @@ export function ProductionMapPage() {
   const { user } = useAuth();
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<JobOrder | null>(null);
+  const [partialTarget, setPartialTarget] = useState<JobOrder | null>(null);
+  const [partialRemarks, setPartialRemarks] = useState('');
+  const [partialQuantity, setPartialQuantity] = useState('');
+  const [dispatchTargetOrder, setDispatchTargetOrder] = useState<JobOrder | null>(null);
   const { data: orders = [], isLoading, isError: ordersError, error: ordersQueryError, refetch } = useQuery({ queryKey: ['orders'], queryFn: api.getOrders });
   const { data: storedDepartments = [], isError: departmentsError, error: departmentsQueryError } = useQuery({ queryKey: ['departments'], queryFn: api.getDepartments });
   const { data: employees = [] } = useQuery({ queryKey: ['employees'], queryFn: api.getEmployees });
   const departments = storedDepartments.filter(item => item.isActive).sort((a, b) => a.sortOrder - b.sortOrder);
-  const refresh = () => { queryClient.invalidateQueries({ queryKey: ['orders'] }); queryClient.invalidateQueries({ queryKey: ['order'] }); };
-  const takeTask = useMutation({ mutationFn: api.takeOrderOwnership, onSuccess: (order) => { refresh(); setSelected(order); } });
-  const dropTask = useMutation({ mutationFn: api.dropOrderOwnership, onSuccess: (order) => { refresh(); setSelected(order); } });
-  const moveTask = useMutation({ mutationFn: ({ id, departmentCode }: { id: string; departmentCode: string }) => api.moveOrderToDepartment(id, departmentCode), onSuccess: () => { refresh(); setSelected(null); } });
-  const assignTask = useMutation({ mutationFn: ({ id, employeeId }: { id: string; employeeId: string }) => api.assignOrder(id, employeeId), onSuccess: (order) => { refresh(); setSelected(order); } });
+  const refresh = () => {
+    queryClient.refetchQueries({ queryKey: ['orders'], type: 'active' });
+    queryClient.invalidateQueries({ queryKey: ['order'] });
+  };
+  const updateOrderCache = (updated: JobOrder) => {
+    queryClient.setQueryData<JobOrder[]>(['orders'], current => current?.map(order => order.id === updated.id ? updated : order) || [updated]);
+    queryClient.setQueryData<JobOrder>(['order', updated.id], updated);
+  };
+  // Only update modal state if that order is already open — don't pop the modal open from card buttons
+  const updateSelectedIfOpen = (order: JobOrder) => setSelected(prev => prev?.id === order.id ? order : prev);
+  const showError = (err: Error) => alert(`त्रुटि: ${err.message || 'कार्य सम्पन्न हुन सकेन।'}`);
+  const takeTask = useMutation({ mutationFn: api.takeOrderOwnership, onSuccess: (order) => { updateOrderCache(order); refresh(); updateSelectedIfOpen(order); }, onError: showError });
+  const dropTask = useMutation({ mutationFn: api.dropOrderOwnership, onSuccess: (order) => { updateOrderCache(order); refresh(); updateSelectedIfOpen(order); }, onError: showError });
+  const moveTask = useMutation({ mutationFn: (id: string) => api.moveOrderToNextDepartment(id), onSuccess: () => { refresh(); setSelected(null); }, onError: showError });
+  const assignTask = useMutation({ mutationFn: ({ id, employeeId }: { id: string; employeeId: string }) => api.assignOrder(id, employeeId), onSuccess: (order) => { updateOrderCache(order); refresh(); updateSelectedIfOpen(order); }, onError: showError });
+  const partialTask = useMutation({
+    mutationFn: ({ id, remarks, quantity }: { id: string; remarks: string; quantity?: number }) =>
+      api.partialAdvanceOrder(id, { remarks, partialQuantity: quantity }),
+    onSuccess: () => {
+      refresh();
+      queryClient.invalidateQueries({ queryKey: ['order-activities'] });
+      setPartialTarget(null);
+      setPartialRemarks('');
+      setPartialQuantity('');
+    },
+    onError: showError,
+  });
   const isAdmin = user?.role === 'admin';
   const activeEmployees = (employees as Employee[]).filter((e) => e.isActive);
 
-  const visibleOrders = useMemo(() => orders.filter(order => order.stage !== 'सम्पन्न' && `${order.orderNumber} ${order.jobTitle} ${order.customerName}`.toLowerCase().includes(search.toLowerCase())), [orders, search]);
+  const visibleOrders = useMemo(() => orders.filter(order => order.status !== 'completed' && `${order.orderNumber} ${order.jobTitle} ${order.customerName}`.toLowerCase().includes(search.toLowerCase())), [orders, search]);
   const ordersFor = (department: Department) => visibleOrders.filter((order: JobOrder) => order.currentDepartmentCode === department.code).sort(orderSort);
 
   const getOrderNextDepartment = (order: JobOrder): { code: string; nameNepali: string } | undefined => {
-    if (order.customWorkflowStages && order.customWorkflowStages.length > 0) {
-      const stages = [...order.customWorkflowStages].sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
-      const currentIdx = stages.findIndex((s) => s.departmentCode === order.currentDepartmentCode);
-      if (currentIdx >= 0 && currentIdx < stages.length - 1) {
-        const next = stages[currentIdx + 1];
-        return { code: next.departmentCode, nameNepali: next.departmentName };
-      }
-      return undefined;
-    }
     if (order.workflowTemplate?.steps && order.workflowTemplate.steps.length > 0) {
       const steps = [...order.workflowTemplate.steps].sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
       const currentIdx = steps.findIndex(
@@ -59,11 +77,6 @@ export function ProductionMapPage() {
         if (dept) return { code: dept.code, nameNepali: dept.nameNepali };
       }
       return undefined;
-    }
-    const currentIdx = departments.findIndex((d) => d.code === order.currentDepartmentCode);
-    if (currentIdx >= 0 && currentIdx < departments.length - 1) {
-      const next = departments[currentIdx + 1];
-      return { code: next.code, nameNepali: next.nameNepali };
     }
     return undefined;
   };
@@ -78,58 +91,74 @@ export function ProductionMapPage() {
   );
   // Admin can act on any task; regular user only if they hold it
   const canActOnSelected = selectedIsAssigned && (selectedAssignedToMe || isAdmin);
-  const mutationPending = takeTask.isPending || dropTask.isPending || moveTask.isPending || assignTask.isPending;
+  const mutationPending = takeTask.isPending || dropTask.isPending || moveTask.isPending || assignTask.isPending || partialTask.isPending;
+  const openPartialModal = (order: JobOrder) => {
+    setSelected(null);
+    setPartialTarget(order);
+    setPartialRemarks('');
+    setPartialQuantity('');
+  };
 
   if (ordersError || departmentsError) return <div className="border border-rose-200 bg-rose-50 p-4 text-sm text-rose-900"><strong>उत्पादन डाटा लोड हुन सकेन।</strong><p className="mt-1 text-xs">{(ordersQueryError || departmentsQueryError)?.message || 'डाटाबेस जडान जाँच्नुहोस्।'}</p><Button className="mt-3" size="sm" variant="outline" onClick={() => refetch()}>पुन: प्रयास गर्नुहोस्</Button></div>;
 
   return <div className="space-y-4">
     <PageHeader title="उत्पादन बोर्ड" subtitle="विभाग क्रम, प्राथमिकता र डेलिभरी मितिअनुसार काम" action={<Button variant="outline" size="sm" onClick={() => refetch()}>ताजा गर्नुहोस्</Button>} />
     <div className="flex flex-wrap items-center gap-3 border border-stone-200 bg-white px-3 py-2.5"><span className="bg-stone-900 px-2.5 py-1.5 text-xs font-bold text-white">सक्रिय {toNepaliDigits(visibleOrders.length)}</span>{departments.map(department => <span key={department.id} className="text-xs text-stone-600">{department.nameNepali}: <strong>{toNepaliDigits(ordersFor(department).length)}</strong></span>)}<label className="relative ml-auto min-w-[220px] flex-1 sm:max-w-xs"><Search className="absolute left-2.5 top-2 h-4 w-4 text-stone-400" /><input value={search} onChange={event => setSearch(event.target.value)} placeholder="अर्डर वा काम खोज्नुहोस्" className="w-full border-0 bg-transparent py-1.5 pl-8 text-xs outline-none" /></label></div>
-    <div className="grid gap-4" style={{ gridTemplateColumns: `repeat(${Math.max(1, departments.length)}, minmax(250px, 1fr))` }}>
-      {departments.map((department, index) => {
-        const stageOrders = ordersFor(department);
-        return (
-          <section key={department.id} className="flex min-h-[560px] flex-col border border-stone-300" style={{ backgroundColor: department.color || '#f8fafc' }}>
-            <header className="border-b-4 border-stone-900 bg-white/70 p-3">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h2 className="text-sm font-black">{toNepaliDigits(index + 1)}. {department.nameNepali}</h2>
-                  <p className="text-[10px] text-stone-500">{department.code}</p>
+    <div className="overflow-x-auto pb-4 kanban-scroll">
+      <div
+        className="grid gap-4"
+        style={{
+          gridTemplateColumns: `repeat(${Math.max(1, departments.length)}, minmax(310px, 1fr))`,
+          minWidth: `${Math.max(1, departments.length) * 310 + (Math.max(1, departments.length) - 1) * 16}px`,
+        }}
+      >
+        {departments.map((department, index) => {
+          const stageOrders = ordersFor(department);
+          return (
+            <section key={department.id} className="flex min-h-[560px] flex-col border border-stone-300" style={{ backgroundColor: department.color || '#f8fafc' }}>
+              <header className="border-b-4 border-stone-900 bg-white/70 p-3">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h2 className="text-sm font-black">{toNepaliDigits(index + 1)}. {department.nameNepali}</h2>
+                    <p className="text-[10px] text-stone-500">{department.code}</p>
+                  </div>
+                  <Badge variant={stageOrders.length ? 'teal' : 'slate'}>{toNepaliDigits(stageOrders.length)}</Badge>
                 </div>
-                <Badge variant={stageOrders.length ? 'teal' : 'slate'}>{toNepaliDigits(stageOrders.length)}</Badge>
+              </header>
+              <div className="flex-1 space-y-2 overflow-y-auto p-2.5">
+                {isLoading ? (
+                  <p className="p-4 text-center text-xs text-stone-500">लोड हुँदैछ...</p>
+                ) : stageOrders.length ? (
+                  stageOrders.map((order) => {
+                    const nextDept = getOrderNextDepartment(order);
+                    return (
+                      <TaskCard
+                        key={order.id}
+                        order={order}
+                        currentUser={user}
+                        isAdmin={isAdmin}
+                        employees={activeEmployees}
+                        onOpen={() => setSelected(order)}
+                        onTake={() => takeTask.mutate(order.id)}
+                        onDrop={() => dropTask.mutate(order.id)}
+                        onAdvance={() => moveTask.mutate(order.id)}
+                        onPartial={() => openPartialModal(order)}
+                        onDispatch={() => setDispatchTargetOrder(order)}
+                        onAssign={(empId) => assignTask.mutate({ id: order.id, employeeId: empId })}
+                        nextDeptName={nextDept?.nameNepali}
+                        isLastStage={!nextDept}
+                        pending={mutationPending}
+                      />
+                    );
+                  })
+                ) : (
+                  <div className="border border-dashed border-stone-300 bg-white/80 p-6 text-center text-xs text-stone-400">यस विभागमा काम छैन</div>
+                )}
               </div>
-            </header>
-            <div className="flex-1 space-y-2 overflow-y-auto p-2.5">
-              {isLoading ? (
-                <p className="p-4 text-center text-xs text-stone-500">लोड हुँदैछ...</p>
-              ) : stageOrders.length ? (
-                stageOrders.map((order) => {
-                  const nextDept = getOrderNextDepartment(order);
-                  return (
-                    <TaskCard
-                      key={order.id}
-                      order={order}
-                      currentUser={user}
-                      isAdmin={isAdmin}
-                      employees={activeEmployees}
-                      onOpen={() => setSelected(order)}
-                      onTake={() => takeTask.mutate(order.id)}
-                      onDrop={() => dropTask.mutate(order.id)}
-                      onAdvance={() => moveTask.mutate({ id: order.id, departmentCode: nextDept ? nextDept.code : 'completed' })}
-                      onAssign={(empId) => assignTask.mutate({ id: order.id, employeeId: empId })}
-                      nextDeptName={nextDept?.nameNepali}
-                      isLastStage={!nextDept}
-                      pending={mutationPending}
-                    />
-                  );
-                })
-              ) : (
-                <div className="border border-dashed border-stone-300 bg-white/80 p-6 text-center text-xs text-stone-400">यस विभागमा काम छैन</div>
-              )}
-            </div>
-          </section>
-        );
-      })}
+            </section>
+          );
+        })}
+      </div>
     </div>
 
     {/* Order Detail Modal */}
@@ -196,13 +225,23 @@ export function ProductionMapPage() {
             {/* Advance/Complete — only if assigned AND (me or admin) */}
             {canActOnSelected && (
               selectedIsLastStage ? (
-                <Button size="sm" variant="primary" icon={<CheckCircle size={14} />} disabled={mutationPending} onClick={() => moveTask.mutate({ id: selected.id, departmentCode: 'completed' })}>
+                <div className="flex gap-2">
+                  <Button size="sm" variant="outline" disabled={mutationPending} onClick={() => setDispatchTargetOrder(selected)}>
+                    डिस्प्याच तयार गर्नुहोस्
+                  </Button>
+                  <Button size="sm" variant="primary" icon={<CheckCircle size={14} />} disabled={mutationPending} onClick={() => moveTask.mutate(selected.id)}>
                   काम सम्पन्न गर्नुहोस्
-                </Button>
+                  </Button>
+                </div>
               ) : nextDepartment ? (
-                <Button size="sm" variant="primary" icon={<ArrowRight size={14} />} disabled={mutationPending} onClick={() => moveTask.mutate({ id: selected.id, departmentCode: nextDepartment.code })}>
-                  {nextDepartment.nameNepali} मा पठाउनुहोस्
-                </Button>
+                <div className="flex gap-2">
+                  <Button size="sm" variant="outline" icon={<GitBranch size={14} />} disabled={mutationPending} onClick={() => openPartialModal(selected)}>
+                    आंशिक सम्पन्न
+                  </Button>
+                  <Button size="sm" variant="primary" icon={<ArrowRight size={14} />} disabled={mutationPending} onClick={() => moveTask.mutate(selected.id)}>
+                    {nextDepartment.nameNepali} मा पठाउनुहोस्
+                  </Button>
+                </div>
               ) : null
             )}
 
@@ -222,13 +261,76 @@ export function ProductionMapPage() {
         </div>
       )}
     </Modal>
+
+    <Modal isOpen={!!partialTarget} onClose={() => !partialTask.isPending && setPartialTarget(null)} title="आंशिक सम्पन्न">
+      {partialTarget && (
+        <form
+          className="space-y-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            partialTask.mutate({
+              id: partialTarget.id,
+              remarks: partialRemarks.trim(),
+              quantity: partialQuantity === '' ? undefined : Number(partialQuantity),
+            });
+          }}
+        >
+          <div className="border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+            <strong>{partialTarget.orderNumber}</strong> को आंशिक परिमाण अर्को उत्पादन चरणमा छुट्टै ब्याचका रूपमा पठाइनेछ।
+          </div>
+          <label className="block text-xs font-semibold text-stone-700">
+            अगाडि पठाइने परिमाण (वैकल्पिक)
+            <input
+              type="number"
+              min={1}
+              max={partialTarget.quantity}
+              step={1}
+              value={partialQuantity}
+              onChange={(event) => setPartialQuantity(event.target.value)}
+              className="mt-1 h-9 w-full border border-stone-300 bg-white px-3 text-sm outline-none focus:border-stone-700"
+              placeholder={`अधिकतम ${partialTarget.quantity}`}
+            />
+          </label>
+          <label className="block text-xs font-semibold text-stone-700">
+            टिप्पणी <span className="text-rose-600">*</span>
+            <textarea
+              required
+              rows={4}
+              value={partialRemarks}
+              onChange={(event) => setPartialRemarks(event.target.value)}
+              className="mt-1 w-full resize-y border border-stone-300 bg-white px-3 py-2 text-sm outline-none focus:border-stone-700"
+              placeholder="कुन भाग तयार भयो र किन अगाडि पठाइँदैछ लेख्नुहोस्"
+            />
+          </label>
+          <div className="flex justify-end gap-2 border-t border-stone-200 pt-4">
+            <Button type="button" size="sm" variant="outline" disabled={partialTask.isPending} onClick={() => setPartialTarget(null)}>
+              रद्द गर्नुहोस्
+            </Button>
+            <Button type="submit" size="sm" variant="primary" icon={<GitBranch size={14} />} disabled={partialTask.isPending || !partialRemarks.trim()}>
+              {partialTask.isPending ? 'पठाउँदैछ...' : 'आंशिक ब्याच पठाउनुहोस्'}
+            </Button>
+          </div>
+        </form>
+      )}
+    </Modal>
+
+    {dispatchTargetOrder && (
+      <DispatchBillModal
+        order={dispatchTargetOrder}
+        onClose={() => setDispatchTargetOrder(null)}
+        onSaved={() => {
+          refresh();
+          queryClient.invalidateQueries({ queryKey: ['order-activities'] });
+        }}
+      />
+    )}
   </div>;
 }
 
 /** Small assign icon button used in the modal next to the title */
 function ModalAssignButton({ orderId, assignedEmployeeId, employees, pending, onAssign }: {
   orderId: string;
-  assignedEmployeeId?: string;
+  assignedEmployeeId?: string | null;
   employees: Employee[];
   pending: boolean;
   onAssign: (empId: string) => void;
@@ -279,6 +381,8 @@ function TaskCard({
   onTake,
   onDrop,
   onAdvance,
+  onPartial,
+  onDispatch,
   onAssign,
   nextDeptName,
   isLastStage,
@@ -292,6 +396,8 @@ function TaskCard({
   onTake: () => void;
   onDrop: () => void;
   onAdvance?: () => void;
+  onPartial: () => void;
+  onDispatch: () => void;
   onAssign: (employeeId: string) => void;
   nextDeptName?: string;
   isLastStage: boolean;
@@ -309,15 +415,31 @@ function TaskCard({
   const canAct = picked && (pickedByMe || isAdmin);
 
   return (
-    <article className="border border-stone-300 bg-white shadow-xs">
+    <article className="relative border border-stone-300 bg-white shadow-xs">
       {/* Clickable card body */}
       <div onClick={onOpen} className="cursor-pointer p-3">
-        {/* Header: order number + badges + assign icon */}
-        <div className="flex items-start justify-between gap-2">
-          <span className="font-mono text-[11px] font-black">{order.orderNumber}</span>
-          <div className="flex items-center gap-1.5">
-            {order.priority === 'urgent' && <Badge variant="rose">जरुरी</Badge>}
-            {order.priority === 'rush' && <Badge variant="amber">छिटो</Badge>}
+        {/* Row 1: Order Name with assigned user tag (left) & Order number with badges + assign icon (right) */}
+        <div className="flex items-start justify-between gap-1.5">
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <h3 className="text-sm font-bold leading-snug text-stone-900 break-words">
+                {order.jobTitle}
+              </h3>
+              {picked && (
+                <span className="inline-flex items-center gap-0.5 rounded bg-teal-50 px-1.5 py-0.5 text-[10px] font-bold text-teal-700 border border-teal-200 whitespace-nowrap">
+                  <UserCheck size={10} className="shrink-0 text-teal-600" />
+                  <span>{order.assignedToEmployee?.nameNepali || 'तोकिएको'}</span>
+                </span>
+              )}
+            </div>
+          </div>
+          <div className="flex shrink-0 items-center gap-1">
+            <span className="font-mono text-[10px] font-black text-stone-600 bg-stone-100 border border-stone-200 px-1 py-0.5">
+              {order.orderNumber}
+            </span>
+            {order.isPartial && <Badge variant="teal" className="text-[9px] px-1 py-0">आंशिक</Badge>}
+            {order.priority === 'urgent' && <Badge variant="rose" className="text-[9px] px-1 py-0">जरुरी</Badge>}
+            {order.priority === 'rush' && <Badge variant="amber" className="text-[9px] px-1 py-0">छिटो</Badge>}
             {/* Admin assign icon — stops propagation so it doesn't open modal */}
             {isAdmin && (
               <button
@@ -333,47 +455,80 @@ function TaskCard({
           </div>
         </div>
 
-        {/* Inline assign dropdown (admin only) */}
+        {/* Floating assign dropdown overlay (admin only) — does NOT extend container */}
         {isAdmin && assignOpen && (
-          <div
-            className="mt-1.5 border border-stone-200 bg-white shadow"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between border-b border-stone-100 px-2 py-1 text-[11px] text-stone-500">
-              <span>जिम्मेवार तोक्नुहोस्</span>
-              <button onClick={() => setAssignOpen(false)}><X size={11} /></button>
-            </div>
-            <div className="max-h-36 overflow-y-auto">
-              {employees.map(emp => (
+          <>
+            <div
+              className="fixed inset-0 z-20 cursor-default"
+              onClick={(e) => {
+                e.stopPropagation();
+                setAssignOpen(false);
+              }}
+            />
+            <div
+              className="absolute left-2 right-2 top-11 z-30 rounded border border-stone-300 bg-white shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between border-b border-stone-100 bg-stone-50 px-2.5 py-1.5 text-[11px] font-semibold text-stone-700">
+                <span>जिम्मेवार तोक्नुहोस्</span>
                 <button
-                  key={emp.id}
-                  className={`w-full px-2 py-1 text-left text-[11px] hover:bg-stone-50 ${order.assignedToEmployeeId === emp.id ? 'bg-teal-50 font-semibold text-teal-700' : ''}`}
-                  onClick={() => { onAssign(emp.id); setAssignOpen(false); }}
+                  type="button"
+                  onClick={() => setAssignOpen(false)}
+                  className="rounded p-0.5 text-stone-400 hover:bg-stone-200 hover:text-stone-700"
                 >
-                  {emp.nameNepali}
+                  <X size={12} />
                 </button>
-              ))}
+              </div>
+              <div className="max-h-44 overflow-y-auto py-0.5">
+                {employees.map(emp => (
+                  <button
+                    key={emp.id}
+                    type="button"
+                    className={`w-full px-2.5 py-1.5 text-left text-[11px] transition-colors hover:bg-stone-50 ${
+                      order.assignedToEmployeeId === emp.id
+                        ? 'bg-teal-50 font-bold text-teal-700'
+                        : 'text-stone-700'
+                    }`}
+                    onClick={() => {
+                      onAssign(emp.id);
+                      setAssignOpen(false);
+                    }}
+                  >
+                    {emp.nameNepali}
+                  </button>
+                ))}
+              </div>
             </div>
+          </>
+        )}
+
+        {/* Partial batch link (if partial order) */}
+        {order.isPartial && order.parentOrderId && (
+          <div className="mt-1">
+            <Link
+              to={`/orders/${order.parentOrderId}`}
+              onClick={(event: React.MouseEvent<HTMLAnchorElement>) => event.stopPropagation()}
+              className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-700 underline underline-offset-2"
+            >
+              <GitBranch size={11} /> मूल अर्डर हेर्नुहोस्
+            </Link>
           </div>
         )}
 
-        <h3 className="mt-1.5 line-clamp-2 text-sm font-bold leading-5">{order.jobTitle}</h3>
-
-        {/* Assigned-to tag — shows under title if task is held by someone */}
-        {picked && (
-          <span className="mt-1 inline-flex items-center gap-1 rounded bg-teal-50 px-1.5 py-0.5 text-[11px] font-semibold text-teal-700">
-            <UserCheck size={11} />
-            {order.assignedToEmployee?.nameNepali || 'तोकिएको छ'}
-          </span>
-        )}
-
+        {/* Row 2: Customer / User & Quantity (left) & Date remaining (right) */}
         <div className="mt-2.5 flex items-center justify-between border-t border-stone-100 pt-2 text-[11px]">
-          <span className="inline-flex items-center gap-1 text-stone-600">
-            <Package size={12} />
-            {toNepaliDigits(order.quantity)}
-          </span>
-          <span className={`inline-flex items-center gap-1 font-semibold ${due.tone}`}>
-            <Clock size={12} />
+          <div className="flex min-w-0 items-center gap-1.5 text-stone-600">
+            <span className="truncate font-medium text-stone-800 max-w-[120px]" title={order.customerName}>
+              {order.customerName || 'ग्राहक'}
+            </span>
+            <span className="text-stone-300">·</span>
+            <span className="inline-flex items-center gap-0.5 shrink-0 text-stone-500">
+              <Package size={11} className="text-stone-400" />
+              {toNepaliDigits(order.quantity)}
+            </span>
+          </div>
+          <span className={`inline-flex items-center gap-1 font-semibold shrink-0 ${due.tone}`}>
+            <Clock size={11} />
             {due.label}
           </span>
         </div>
@@ -395,10 +550,33 @@ function TaskCard({
             >
               {pickedByMe ? 'छोड्नुहोस्' : 'हटाउनुहोस्'}
             </Button>
+            {isLastStage && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="w-full px-1 text-[10px]"
+                disabled={pending}
+                onClick={onDispatch}
+              >
+                डिस्प्याच
+              </Button>
+            )}
+            {!isLastStage && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="w-full px-1 text-[10px]"
+                icon={<GitBranch size={12} />}
+                disabled={pending}
+                onClick={onPartial}
+              >
+                आंशिक
+              </Button>
+            )}
             <Button
               size="sm"
               variant="primary"
-              className="w-full px-1 text-[11px]"
+              className="col-span-2 min-h-8 w-full px-2 text-[11px] [&>span:last-child]:whitespace-normal [&>span:last-child]:text-center [&>span:last-child]:leading-tight"
               icon={isLastStage ? <CheckCircle size={12} /> : <ArrowRight size={12} />}
               disabled={pending}
               onClick={onAdvance}

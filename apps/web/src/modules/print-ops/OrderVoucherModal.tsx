@@ -11,7 +11,7 @@ import {
   CheckCircle2,
   Loader2,
 } from 'lucide-react';
-import { JobOrder } from '../../services/api';
+import { api, JobOrder } from '../../services/api';
 import { toNepaliDigits } from '../../locales/i18n';
 import { ADToBS } from 'bikram-sambat-js';
 import { Button } from '../../components/Button';
@@ -147,6 +147,7 @@ export const OrderVoucherModal: React.FC<OrderVoucherModalProps> = ({ order, onC
       }
 
       pdf.save(pdfFileName);
+      await api.recordPdfDownloaded(order.id);
       setDownloadSuccess(`PDF सुरक्षित भयो: ${pdfFileName}`);
       setTimeout(() => setDownloadSuccess(null), 4000);
     } catch (err) {
