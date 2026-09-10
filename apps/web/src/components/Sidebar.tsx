@@ -38,7 +38,7 @@ interface NavSection {
 }
 
 export const Sidebar: React.FC = () => {
-  const { hasPermission } = useAuth();
+  const { user, hasPermission } = useAuth();
   const location = useLocation();
   const [collapsed, setCollapsed] = React.useState(false);
 
@@ -49,13 +49,23 @@ export const Sidebar: React.FC = () => {
     return routerActive;
   };
 
-  const navSections: NavSection[] = [
-    {
-      title: 'मुख्य ड्यासबोर्ड',
-      items: [
+  const isDeptUser = user && user.role !== 'admin';
+
+  const dashboardItems: NavItem[] = isDeptUser
+    ? [
         { to: '/', label: t.nav.dashboard, icon: LayoutDashboard, permission: 'dashboard.view' },
         { to: '/production-map', label: t.nav.productionMap, icon: Kanban, permission: 'production.map' },
-      ],
+      ]
+    : [
+        { to: '/', label: t.nav.dashboard, icon: LayoutDashboard, permission: 'dashboard.view' },
+        { to: '/board', label: 'विभागीय बोर्डहरू', icon: Kanban, permission: 'dashboard.view' },
+        { to: '/production-map', label: t.nav.productionMap, icon: Kanban, permission: 'production.map' },
+      ];
+
+  const navSections: NavSection[] = [
+    {
+      title: 'ड्यासबोर्ड',
+      items: dashboardItems,
     },
     {
       title: 'अर्डर तथा उत्पादन',

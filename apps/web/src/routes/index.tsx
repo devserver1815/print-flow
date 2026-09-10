@@ -15,6 +15,7 @@ import { OrderStatusPage } from '../modules/print-ops/OrderStatusPage';
 import { PublicOrderStatusPage } from '../modules/print-ops/PublicOrderStatusPage';
 import { JobOrderDetailPage } from '../modules/print-ops/JobOrderDetailPage';
 import { StageTemplatesPage } from '../modules/setup/StageTemplatesPage';
+import { DepartmentBoardPage } from '../modules/production/DepartmentBoardPage';
 import { useAuth } from '../context/AuthContext';
 import { Loader2, ShieldAlert } from 'lucide-react';
 import { Card } from '../components/Card';
@@ -92,6 +93,22 @@ export const router = createBrowserRouter([
         element: (
           <ProtectedRoute permission="dashboard.view">
             <DashboardPage />
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: 'board',
+        element: (
+          <ProtectedRoute permission="dashboard.view">
+            <DepartmentBoardPage />
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: 'board/:departmentCode',
+        element: (
+          <ProtectedRoute permission="dashboard.view">
+            <DepartmentBoardPage />
           </ProtectedRoute>
         ),
       },

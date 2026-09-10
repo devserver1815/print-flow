@@ -20,13 +20,27 @@ import { t, toNepaliDigits } from '../../locales/i18n';
 import { DeadlineOrders } from './DeadlineOrders';
 import { DashboardCharts } from './DashboardCharts';
 import { useAuth } from '../../context/AuthContext';
-import { api, JobOrder } from '../../services/api';
+import { api, JobOrder, Department } from '../../services/api';
+import { DepartmentBoardPage } from '../production/DepartmentBoardPage';
+import { DepartmentIcon } from '../../components/DepartmentIcon';
 
 export const DashboardPage: React.FC = () => {
-  const { hasPermission } = useAuth();
+  const { user, hasPermission } = useAuth();
+
+  // If the user is a non-admin departmental employee, directly render their Department Board page!
+  if (user && user.role !== 'admin') {
+    return <DepartmentBoardPage />;
+  }
+
   const { data: orders = [], isLoading: loadingOrders, isError: ordersError, refetch: refetchOrders } = useQuery({
     queryKey: ['orders'],
     queryFn: api.getOrders,
+  });
+
+  const { data: departments = [] } = useQuery({
+    queryKey: ['departments'],
+    queryFn: api.getDepartments,
+    enabled: user?.role === 'admin',
   });
 
   const stageBadgeVariant = (stage: string) => {
@@ -140,8 +154,55 @@ export const DashboardPage: React.FC = () => {
       <PageHeader
         title={t.dashboard.title}
         subtitle={t.app.tagline}
-
       />
+
+      {/* Admin Department Board Navigation Strip */}
+      {departments.length > 0 && (
+        <div className="p-3 bg-white border border-stone-200 flex flex-wrap items-center justify-between gap-3 shadow-2xs">
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-bold text-stone-800 tracking-wider">
+              विभागीय कार्य बोर्डहरू (Department Boards):
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {departments
+              .filter((d) => d.code !== 'admin')
+              .map((dept) => {
+                const count = orders.filter((o) => {
+                  const c = o.currentDepartmentCode?.toLowerCase().trim();
+                  return (
+                    c === dept.code.toLowerCase().trim() &&
+                    o.status !== 'completed' &&
+                    o.stage !== 'सम्पन्न'
+                  );
+                }).length;
+                return (
+                  <Link
+                    key={dept.id}
+                    to={`/board/${dept.code}`}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold bg-stone-50 hover:bg-stone-100 border border-stone-300 text-stone-800 transition-colors"
+                  >
+                    <DepartmentIcon
+                      iconKey={dept.iconKey}
+                      departmentCode={dept.code}
+                      className="w-3.5 h-3.5"
+                    />
+                    <span>{dept.nameNepali}</span>
+                    <span
+                      className="px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold"
+                      style={{
+                        backgroundColor: `${dept.color || '#0d9488'}25`,
+                        color: dept.color || '#0d9488',
+                      }}
+                    >
+                      {toNepaliDigits(count)}
+                    </span>
+                  </Link>
+                );
+              })}
+          </div>
+        </div>
+      )}
 
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_320px]">
       <div className="min-w-0 space-y-5">

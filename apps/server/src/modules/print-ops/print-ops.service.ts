@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { EntityManager } from 'typeorm';
+import { EntityManager, In, Not } from 'typeorm';
 import { ADToBS } from 'bikram-sambat-js';
 import { AppDataSource, isDatabaseConnected } from '../../database/data-source';
 import { AuthUser } from '../../middlewares/auth.middleware';
@@ -127,11 +127,13 @@ export class PrintOpsService {
 
   async getAllOrders(): Promise<JobOrderEntity[]> {
     requireDatabase();
+    await this.syncFulfilledParentOrders();
     return AppDataSource.getRepository(JobOrderEntity).find({ relations: orderRelations, order: { createdAt: 'DESC' } });
   }
 
   async getOrderById(identifier: string): Promise<JobOrderEntity | null> {
     requireDatabase();
+    await this.syncFulfilledParentOrders();
     let order = await AppDataSource.getRepository(JobOrderEntity).findOne({
       where: isValidUuid(identifier) ? { id: identifier } : [{ orderNumber: identifier }, { trackingCode: identifier }],
       relations: orderRelations,
@@ -364,7 +366,7 @@ export class PrintOpsService {
       const repository = manager.getRepository(JobOrderEntity);
       const order = await repository.findOne({ where: { id }, lock: { mode: 'pessimistic_write' } });
       if (!order) throw new Error('Order not found');
-      if (order.status === 'completed') throw new Error('A completed order cannot be claimed');
+      if (order.status === 'completed' || order.stage === 'सम्पन्न') throw new Error('A completed order cannot be claimed');
       if (order.assignedToEmployeeId && order.assignedToEmployeeId !== actor.id) {
         throw new Error('This task is already assigned to another employee');
       }
@@ -684,6 +686,127 @@ export class PrintOpsService {
     });
   }
 
+  private checkOrderFulfilled(order: JobOrderEntity, dispatches: DispatchOrderEntity[]): boolean {
+    if (!dispatches || dispatches.length === 0) return false;
+
+    const totalDispatched = dispatches.reduce((sum, d) => sum + (Number(d.totalQuantity) || 0), 0);
+    const orderQty = Number(order.quantity) || 0;
+
+    // Check item-level fulfillment if order has productionItems
+    const prodItems = Array.isArray(order.productionItems) ? order.productionItems : [];
+    const itemsWithQty = prodItems.filter((item) => {
+      const q = Number(item.quantity);
+      return !isNaN(q) && q > 0;
+    });
+
+    if (itemsWithQty.length > 0) {
+      for (const item of itemsWithQty) {
+        const requiredQty = Number(item.quantity);
+        const itemDesc = (item.description || item.product || '').trim().toLowerCase();
+
+        let dispatchedItemQty = 0;
+        for (const d of dispatches) {
+          for (const dItem of (d.items || [])) {
+            const dProd = (dItem.product || (dItem as any).description || '').trim().toLowerCase();
+            if (dProd === itemDesc || dProd.includes(itemDesc) || itemDesc.includes(dProd)) {
+              dispatchedItemQty += (Number(dItem.quantity) || 0);
+            }
+          }
+        }
+
+        if (dispatchedItemQty < requiredQty) {
+          return false;
+        }
+      }
+    }
+
+    if (orderQty > 0 && totalDispatched < orderQty) {
+      return false;
+    }
+
+    return true;
+  }
+
+  async checkAndFulfillParentOrder(
+    parentOrderId: string,
+    manager: EntityManager,
+    actorName?: string,
+    actorId?: string
+  ): Promise<boolean> {
+    const orderRepo = manager.getRepository(JobOrderEntity);
+    const parent = await orderRepo.findOne({
+      where: { id: parentOrderId },
+      lock: { mode: 'pessimistic_write' },
+    });
+    if (!parent || parent.status === 'completed' || parent.stage === 'सम्पन्न') {
+      return false;
+    }
+
+    const children = await orderRepo.find({ where: { parentOrderId: parent.id } });
+    const allTreeIds = [parent.id, ...children.map((c) => c.id)];
+
+    const dispatches = await manager.getRepository(DispatchOrderEntity)
+      .createQueryBuilder('d')
+      .where('d.order_id IN (:...ids)', { ids: allTreeIds })
+      .getMany();
+
+    if (this.checkOrderFulfilled(parent, dispatches)) {
+      parent.status = 'completed';
+      parent.stage = 'सम्पन्न';
+      await orderRepo.save(parent);
+
+      await manager.getRepository(OrderActivityEntity).save(
+        this.createActivity(manager, {
+          orderId: parent.id,
+          actorUserId: actorId || undefined,
+          actorName: actorName || 'प्रणाली',
+          department: parent.currentDepartmentCode,
+          activityType: 'order_completed',
+          message: 'आंशिक डिस्प्याचहरूबाट सबै सामग्री तथा परिमाण आपूर्ति भएकाले मूल अर्डर स्वतः सम्पन्न भयो।',
+          toStatus: 'completed',
+        })
+      );
+      return true;
+    }
+    return false;
+  }
+
+  async syncFulfilledParentOrders(): Promise<void> {
+    if (!isDatabaseConnected && !AppDataSource.isInitialized) return;
+    try {
+      const orderRepo = AppDataSource.getRepository(JobOrderEntity);
+      const uncompletedParents = await orderRepo.find({
+        where: { isPartial: false, status: Not('completed') },
+      });
+      for (const parent of uncompletedParents) {
+        if (parent.stage === 'सम्पन्न') continue;
+        const children = await orderRepo.find({ where: { parentOrderId: parent.id } });
+        if (!children.length) continue;
+        const allIds = [parent.id, ...children.map((c) => c.id)];
+        const dispatches = await AppDataSource.getRepository(DispatchOrderEntity)
+          .createQueryBuilder('d')
+          .where('d.order_id IN (:...ids)', { ids: allIds })
+          .getMany();
+        if (dispatches.length > 0 && this.checkOrderFulfilled(parent, dispatches)) {
+          parent.status = 'completed';
+          parent.stage = 'सम्पन्न';
+          await orderRepo.save(parent);
+          await AppDataSource.getRepository(OrderActivityEntity).save(
+            AppDataSource.getRepository(OrderActivityEntity).create({
+              orderId: parent.id,
+              department: parent.currentDepartmentCode,
+              activityType: 'order_completed',
+              message: 'आंशिक डिस्प्याचहरूबाट सबै सामग्री तथा परिमाण आपूर्ति भएकाले मूल अर्डर स्वतः सम्पन्न भयो।',
+              toStatus: 'completed',
+            })
+          );
+        }
+      }
+    } catch {
+      // ignore sync errors during read
+    }
+  }
+
   async createDispatchOrder(
     orderId: string,
     payload: Partial<DispatchOrderEntity> & { markCompleted?: boolean },
@@ -698,6 +821,9 @@ export class PrintOpsService {
         lock: { mode: 'pessimistic_write' },
       });
       if (!order) throw new Error('Order not found');
+      if (order.status === 'completed' || order.stage === 'सम्पन्न') {
+        throw new Error('सम्पन्न भइसकेको अर्डरमा थप डिस्प्याच सिर्जना गर्न मिल्दैन');
+      }
 
       // Fetch company_info configuration
       const companyInfoRows = await manager.getRepository(CompanyInfoEntity).find();
@@ -776,7 +902,7 @@ export class PrintOpsService {
         (sum, d) => sum + (Number(d.totalQuantity) || 0),
         0
       );
-      const isFullyDispatched = accumulatedDispatched >= Number(order.quantity);
+      const isFullyDispatched = this.checkOrderFulfilled(order, allDispatches);
 
       // Record activity in timeline within the same transaction
       await manager.getRepository(OrderActivityEntity).save(
@@ -794,11 +920,16 @@ export class PrintOpsService {
         })
       );
 
-      // Only complete that order if all the quantities in the order are in the dispatch!
+      // Only complete that order if all the quantities and items in the order are fulfilled!
       if (isFullyDispatched) {
         order.status = 'completed';
         order.stage = 'सम्पन्न';
         await manager.getRepository(JobOrderEntity).save(order);
+      }
+
+      // If this order is a partial order, automatically complete the main order if quantities and items are fulfilled!
+      if (order.parentOrderId) {
+        await this.checkAndFulfillParentOrder(order.parentOrderId, manager, actor.name, createdByUserId || undefined);
       }
 
       return savedDispatch;
@@ -807,8 +938,23 @@ export class PrintOpsService {
 
   async getDispatchOrdersByOrderId(orderId: string): Promise<DispatchOrderEntity[]> {
     requireDatabase();
+    const orderRepo = AppDataSource.getRepository(JobOrderEntity);
+    const order = await orderRepo.findOne({ where: { id: orderId } });
+    if (!order) {
+      return AppDataSource.getRepository(DispatchOrderEntity).find({
+        where: { orderId },
+        relations: ['order'],
+        order: { createdAt: 'DESC' },
+      });
+    }
+
+    // Find all child partial orders if this is a parent order
+    const children = await orderRepo.find({ where: { parentOrderId: order.id } });
+    const allIds = [order.id, ...children.map((c) => c.id)];
+
     return AppDataSource.getRepository(DispatchOrderEntity).find({
-      where: { orderId },
+      where: { orderId: In(allIds) },
+      relations: ['order'],
       order: { createdAt: 'DESC' },
     });
   }

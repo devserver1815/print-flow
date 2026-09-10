@@ -153,9 +153,22 @@ export const OrdersPage: React.FC = () => {
             variant="outline"
             size="sm"
             icon={<Pencil size={13} className="text-stone-500" />}
-            className="text-xs text-stone-700 border-stone-300 hover:bg-stone-100 font-semibold px-2 py-1"
-            onClick={() => navigate(`/orders/${row.id}/edit`)}
-            title="अर्डर सम्पादन गर्नुहोस्"
+            className={`text-xs text-stone-700 border-stone-300 font-semibold px-2 py-1 ${
+              row.status === 'completed' || row.stage === 'सम्पन्न'
+                ? 'opacity-40 cursor-not-allowed'
+                : 'hover:bg-stone-100'
+            }`}
+            disabled={row.status === 'completed' || row.stage === 'सम्पन्न'}
+            onClick={() => {
+              if (row.status !== 'completed' && row.stage !== 'सम्पन्न') {
+                navigate(`/orders/${row.id}/edit`);
+              }
+            }}
+            title={
+              row.status === 'completed' || row.stage === 'सम्पन्न'
+                ? 'सम्पन्न भएको अर्डर सम्पादन गर्न सकिँदैन'
+                : 'अर्डर सम्पादन गर्नुहोस्'
+            }
           >
             सम्पादन
           </Button>

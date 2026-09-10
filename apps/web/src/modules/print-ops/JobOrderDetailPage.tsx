@@ -23,10 +23,31 @@ import { Card } from '../../components/Card';
 import { Badge } from '../../components/Badge';
 import { PageHeader } from '../../components/PageHeader';
 import { toNepaliDigits } from '../../locales/i18n';
+import { ADToBS } from 'bikram-sambat-js';
 import { OrderVoucherModal } from './OrderVoucherModal';
 import { DispatchBillModal } from './DispatchBillModal';
 
 const stageLabels = ['नयाँ', 'डिजाइन', 'प्लेट', 'छपाई', 'फिनिसिङ', 'सम्पन्न'];
+
+const formatNepaliDateTime = (dateStr?: string | Date | null): string => {
+  if (!dateStr) return '';
+  try {
+    const d = typeof dateStr === 'string' ? new Date(dateStr) : dateStr;
+    if (isNaN(d.getTime())) return toNepaliDigits(String(dateStr));
+    const isoDateOnly = d.toISOString().split('T')[0];
+    const bsDate = ADToBS(isoDateOnly);
+    let hours = d.getHours();
+    const minutes = String(d.getMinutes()).padStart(2, '0');
+    const seconds = String(d.getSeconds()).padStart(2, '0');
+    const ampm = hours >= 12 ? 'PM' : 'AM';
+    hours = hours % 12;
+    hours = hours ? hours : 12;
+    const timeStr = `${String(hours).padStart(2, '0')}:${minutes}:${seconds} ${ampm}`;
+    return `${toNepaliDigits(bsDate)}, ${toNepaliDigits(timeStr)}`;
+  } catch {
+    return toNepaliDigits(String(dateStr));
+  }
+};
 
 export function JobOrderDetailPage() {
   const { id = '' } = useParams<{ id: string }>();
@@ -172,6 +193,7 @@ export function JobOrderDetailPage() {
     details.templateType === 'product-order' ||
     order.paperType === 'सामान / स्टोर आपूर्ति' ||
     order.orderNumber?.startsWith('PRD');
+  const isCompleted = order.status === 'completed' || order.stage === 'सम्पन्न';
 
   return (
     <div className="space-y-5 print:space-y-3">
@@ -267,20 +289,37 @@ export function JobOrderDetailPage() {
               </Link>
 
               {/* Edit */}
-              <Link to={`/orders/${order.id}/edit`}>
-                <Button size="sm" variant="outline" icon={<FileText size={14} />}>
+              {isCompleted ? (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  icon={<FileText size={14} />}
+                  disabled
+                  className="opacity-40 cursor-not-allowed"
+                  title="सम्पन्न भएको अर्डर सम्पादन गर्न सकिँदैन"
+                >
                   सम्पादन
                 </Button>
-              </Link>
+              ) : (
+                <Link to={`/orders/${order.id}/edit`}>
+                  <Button size="sm" variant="outline" icon={<FileText size={14} />}>
+                    सम्पादन
+                  </Button>
+                </Link>
+              )}
 
               {/* Task: take / drop */}
               {!isAssigned ? (
                 <Button
                   size="sm"
-                  variant="primary"
+                  variant={isCompleted ? 'outline' : 'primary'}
                   icon={<UserCheck size={14} />}
-                  disabled={takeTask.isPending}
-                  onClick={() => takeTask.mutate()}
+                  disabled={isCompleted || takeTask.isPending}
+                  className={isCompleted ? 'opacity-40 cursor-not-allowed' : ''}
+                  title={isCompleted ? 'अर्डर सम्पन्न भइसकेको छ' : 'कामको जिम्मेवारी लिनुहोस्'}
+                  onClick={() => {
+                    if (!isCompleted) takeTask.mutate();
+                  }}
                 >
                   {takeTask.isPending ? 'लिँदैछ...' : 'काम लिनुहोस्'}
                 </Button>
@@ -292,7 +331,8 @@ export function JobOrderDetailPage() {
                       size="sm"
                       variant="primary"
                       icon={<ArrowRight size={14} />}
-                      disabled={advanceStage.isPending}
+                      disabled={isCompleted || advanceStage.isPending}
+                      className={isCompleted ? 'opacity-40 cursor-not-allowed' : ''}
                       onClick={() => advanceStage.mutate()}
                     >
                       {advanceStage.isPending ? 'अघि बढाइँदैछ...' : `'${nextStage.name}' मा लैजानुहोस्`}
@@ -302,7 +342,8 @@ export function JobOrderDetailPage() {
                       size="sm"
                       variant="primary"
                       icon={<CheckCircle2 size={14} />}
-                      disabled={advanceStage.isPending}
+                      disabled={isCompleted || advanceStage.isPending}
+                      className={isCompleted ? 'opacity-40 cursor-not-allowed' : ''}
                       onClick={() => advanceStage.mutate()}
                     >
                       {advanceStage.isPending ? 'सम्पन्न गर्दैछ...' : 'काम सम्पन्न गर्नुहोस्'}
@@ -313,15 +354,17 @@ export function JobOrderDetailPage() {
                     </span>
                   )}
                   {/* Drop task */}
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    icon={<UserMinus size={14} />}
-                    disabled={dropTask.isPending}
-                    onClick={() => dropTask.mutate()}
-                  >
-                    {dropTask.isPending ? 'छोडिँदैछ...' : 'काम छोड्नुहोस्'}
-                  </Button>
+                  {!isCompleted && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      icon={<UserMinus size={14} />}
+                      disabled={dropTask.isPending}
+                      onClick={() => dropTask.mutate()}
+                    >
+                      {dropTask.isPending ? 'छोडिँदैछ...' : 'काम छोड्नुहोस्'}
+                    </Button>
+                  )}
                 </>
               ) : (
                 <span className="flex items-center gap-1.5 text-xs text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-1">
@@ -330,26 +373,27 @@ export function JobOrderDetailPage() {
                 </span>
               )}
 
-              {/* Generate dispatch — only active if order is in delivery stage */}
+              {/* Generate dispatch — only active if order is in delivery stage and NOT completed */}
               {(() => {
                 const inDelivery = order.currentDepartmentCode === 'delivery' ||
                   order.stage === 'डेलिभरी' ||
                   order.currentDepartmentCode?.toLowerCase().includes('deliver');
+                const canDispatch = inDelivery && !isCompleted;
                 return (
                   <Button
                     size="sm"
                     variant="outline"
                     icon={<Truck size={14} />}
-                    disabled={!inDelivery}
-                    title={!inDelivery ? 'डेलिभरी चरणमा पुगेपछि मात्र उपलब्ध' : 'डिस्प्याच बिल तयार गर्नुहोस्'}
+                    disabled={!canDispatch}
+                    title={isCompleted ? 'अर्डर सम्पन्न भइसकेको छ (डिस्प्याच बन्द)' : !inDelivery ? 'डेलिभरी चरणमा पुगेपछि मात्र उपलब्ध' : 'डिस्प्याच बिल तयार गर्नुहोस्'}
                     onClick={() => {
-                      if (inDelivery) {
+                      if (canDispatch) {
                         setViewingDispatch(null);
                         setAutoDownloadDispatch(false);
                         setDispatchModalOpen(true);
                       }
                     }}
-                    className={!inDelivery ? 'opacity-40 cursor-not-allowed' : 'border-teal-300 text-teal-800 bg-teal-50/50 hover:bg-teal-100'}
+                    className={!canDispatch ? 'opacity-40 cursor-not-allowed' : 'border-teal-300 text-teal-800 bg-teal-50/50 hover:bg-teal-100'}
                   >
                     डिस्प्याच तयार
                   </Button>
@@ -421,7 +465,7 @@ export function JobOrderDetailPage() {
             subtitle="यस अर्डरका लागि जारी गरिएका चलानी बिलहरू"
             className="p-5"
             action={
-              (order.currentDepartmentCode === 'delivery' ||
+              !isCompleted && (order.currentDepartmentCode === 'delivery' ||
                 order.stage === 'डेलिभरी' ||
                 order.currentDepartmentCode?.toLowerCase().includes('deliver')) ? (
                 <Button
@@ -457,23 +501,52 @@ export function JobOrderDetailPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-stone-100">
-                    {dispatches.map((disp) => (
-                      <tr key={disp.id} className="hover:bg-stone-50 transition-colors">
-                        <td className="p-2.5 font-mono font-bold text-teal-700">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setViewingDispatch(disp);
-                              setAutoDownloadDispatch(false);
-                              setDispatchModalOpen(true);
-                            }}
-                            className="hover:underline cursor-pointer text-left font-mono font-bold text-teal-700"
-                            title="चलानी बिल हेर्नुहोस्"
-                          >
-                            {toNepaliDigits(disp.dispatchNumber)}
-                          </button>
-                        </td>
-                        <td className="p-2.5 font-mono">{toNepaliDigits(disp.dispatchDate)}</td>
+                    {dispatches.map((disp) => {
+                      const isPartialDispatch = Boolean(
+                        (disp.order && disp.order.isPartial) ||
+                        (disp.orderId && disp.orderId !== order.id) ||
+                        (disp.order?.orderNumber && disp.order.orderNumber !== order.orderNumber)
+                      );
+                      const partialOrderNumber = disp.order?.orderNumber;
+
+                      return (
+                        <tr key={disp.id} className="hover:bg-stone-50 transition-colors">
+                          <td className="p-2.5">
+                            <div className="flex flex-col gap-0.5">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setViewingDispatch(disp);
+                                    setAutoDownloadDispatch(false);
+                                    setDispatchModalOpen(true);
+                                  }}
+                                  className="hover:underline cursor-pointer text-left font-mono font-bold text-teal-700"
+                                  title="चलानी बिल हेर्नुहोस्"
+                                >
+                                  {toNepaliDigits(disp.dispatchNumber)}
+                                </button>
+                                {isPartialDispatch && (
+                                  <Badge variant="teal" className="text-[10px] px-1.5 py-0">
+                                    आंशिक चलानी
+                                  </Badge>
+                                )}
+                              </div>
+                              {isPartialDispatch && partialOrderNumber && partialOrderNumber !== order.orderNumber && (
+                                <span className="text-[10px] text-stone-500 font-mono">
+                                  आंशिक अर्डर:{' '}
+                                  <Link
+                                    to={`/orders/${disp.orderId}`}
+                                    className="font-bold text-indigo-600 hover:underline"
+                                    title="आंशिक ब्याच अर्डर हेर्नुहोस्"
+                                  >
+                                    {partialOrderNumber}
+                                  </Link>
+                                </span>
+                              )}
+                            </div>
+                          </td>
+                          <td className="p-2.5 font-mono">{toNepaliDigits(disp.dispatchDate)}</td>
                         <td className="p-2.5 font-mono font-bold">
                           {toNepaliDigits(disp.totalQuantity)} थान
                         </td>
@@ -512,7 +585,8 @@ export function JobOrderDetailPage() {
                           </div>
                         </td>
                       </tr>
-                    ))}
+                    );
+                  })}
                   </tbody>
                 </table>
               </div>
@@ -552,7 +626,7 @@ export function JobOrderDetailPage() {
                         <p className="mt-1 text-[10px] font-semibold text-teal-700">जिम्मेवार: {activity.assignedEmployee.nameNepali}</p>
                       )}
                       <p className="mt-1 text-[10px] text-stone-500 font-mono">
-                        {activity.actorName || 'प्रणाली'} · {new Date(activity.createdAt).toLocaleString()}
+                        {activity.actorName || 'प्रणाली'} · {formatNepaliDateTime(activity.createdAt)}
                       </p>
                     </div>
                   ))
@@ -589,7 +663,7 @@ export function JobOrderDetailPage() {
 
       {dispatchModalOpen && (
         <DispatchBillModal
-          order={order}
+          order={viewingDispatch?.order || order}
           existingDispatch={viewingDispatch}
           readOnly={Boolean(viewingDispatch)}
           autoDownloadPdf={autoDownloadDispatch}

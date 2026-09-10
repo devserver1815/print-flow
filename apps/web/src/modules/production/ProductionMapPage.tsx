@@ -89,7 +89,8 @@ export function ProductionMapPage() {
     });
   };
 
-  const visibleOrders = useMemo(() => orders.filter(order => order.status !== 'completed' && `${order.orderNumber} ${order.jobTitle} ${order.customerName}`.toLowerCase().includes(search.toLowerCase())), [orders, search]);
+  const isOrderCompleted = (order?: JobOrder | null) => order?.status === 'completed' || order?.stage === 'सम्पन्न';
+  const visibleOrders = useMemo(() => orders.filter(order => !isOrderCompleted(order) && `${order.orderNumber} ${order.jobTitle} ${order.customerName}`.toLowerCase().includes(search.toLowerCase())), [orders, search]);
   const ordersFor = (department: Department) => visibleOrders.filter((order: JobOrder) => order.currentDepartmentCode === department.code).sort(orderSort);
 
   const getOrderNextDepartment = (order: JobOrder): { code: string; nameNepali: string } | undefined => {
@@ -197,7 +198,7 @@ export function ProductionMapPage() {
             <div className="flex-1 min-w-0">
               <div className="flex items-start gap-2">
                 <h3 className="text-lg font-bold leading-snug">{selected.jobTitle}</h3>
-                {isAdmin && (
+                {isAdmin && !isOrderCompleted(selected) && (
                   <ModalAssignButton
                     orderId={selected.id}
                     assignedEmployeeId={selected.assignedToEmployeeId}
@@ -243,14 +244,14 @@ export function ProductionMapPage() {
             </Link>
 
             {/* Drop button — visible to task holder or admin if task is assigned */}
-            {selectedIsAssigned && (selectedAssignedToMe || isAdmin) && (
+            {selectedIsAssigned && !isOrderCompleted(selected) && (selectedAssignedToMe || isAdmin) && (
               <Button size="sm" variant="outline" icon={<UserMinus size={14} />} disabled={mutationPending} onClick={() => dropTask.mutate(selected.id)}>
                 {selectedAssignedToMe ? 'काम छोड्नुहोस्' : 'जिम्मेवारी हटाउनुहोस्'}
               </Button>
             )}
 
-            {/* Advance/Complete — only if assigned AND (me or admin) */}
-            {canActOnSelected && (
+            {/* Advance/Complete — only if assigned AND (me or admin) AND not completed */}
+            {canActOnSelected && !isOrderCompleted(selected) && (
               selectedIsLastStage ? (
                 <div className="flex gap-2">
                   <Button size="sm" variant="outline" disabled={mutationPending} onClick={() => setDispatchTargetOrder(selected)}>
@@ -445,6 +446,7 @@ function TaskCard({
 }) {
   const [assignOpen, setAssignOpen] = useState(false);
   const due = getDueTiming(order.deliveryDate);
+  const isCompleted = order.status === 'completed' || order.stage === 'सम्पन्न';
   const picked = !!order.assignedToEmployeeId;
   // "mine" if I took it (user.id match) OR if admin assigned it to my employee record
   const pickedByMe = picked && (
@@ -481,7 +483,7 @@ function TaskCard({
             {order.priority === 'urgent' && <Badge variant="rose" className="text-[9px] px-1 py-0">जरुरी</Badge>}
             {order.priority === 'rush' && <Badge variant="amber" className="text-[9px] px-1 py-0">छिटो</Badge>}
             {/* Admin assign icon — stops propagation so it doesn't open modal */}
-            {isAdmin && (
+            {isAdmin && !isCompleted && (
               <button
                 className="rounded border border-stone-200 bg-stone-50 p-0.5 text-stone-400 hover:bg-teal-50 hover:text-teal-700"
                 title="जिम्मेवार तोक्नुहोस्"
@@ -599,9 +601,12 @@ function TaskCard({
               <Button
                 size="sm"
                 variant="outline"
-                className="w-full px-1 text-[10px]"
-                disabled={pending}
-                onClick={onDispatch}
+                className={`w-full px-1 text-[10px] ${isCompleted ? 'opacity-40 cursor-not-allowed' : ''}`}
+                disabled={isCompleted || pending}
+                title={isCompleted ? 'अर्डर सम्पन्न भइसकेको छ' : 'डिस्प्याच तयार गर्नुहोस्'}
+                onClick={() => {
+                  if (!isCompleted) onDispatch();
+                }}
               >
                 डिस्प्याच
               </Button>
@@ -610,9 +615,9 @@ function TaskCard({
               <Button
                 size="sm"
                 variant="outline"
-                className="w-full px-1 text-[10px]"
+                className={`w-full px-1 text-[10px] ${isCompleted ? 'opacity-40 cursor-not-allowed' : ''}`}
                 icon={<GitBranch size={12} />}
-                disabled={pending}
+                disabled={isCompleted || pending}
                 onClick={onPartial}
               >
                 आंशिक
@@ -621,9 +626,9 @@ function TaskCard({
             <Button
               size="sm"
               variant="primary"
-              className="col-span-2 min-h-8 w-full px-2 text-[11px] [&>span:last-child]:whitespace-normal [&>span:last-child]:text-center [&>span:last-child]:leading-tight"
+              className={`col-span-2 min-h-8 w-full px-2 text-[11px] [&>span:last-child]:whitespace-normal [&>span:last-child]:text-center [&>span:last-child]:leading-tight ${isCompleted ? 'opacity-40 cursor-not-allowed' : ''}`}
               icon={isLastStage ? <CheckCircle size={12} /> : <ArrowRight size={12} />}
-              disabled={pending}
+              disabled={isCompleted || pending}
               onClick={onAdvance}
               title={isLastStage ? 'काम सम्पन्न गर्नुहोस्' : `${nextDeptName} मा लैजानुहोस्`}
             >
@@ -640,11 +645,14 @@ function TaskCard({
           // Task not yet taken
           <Button
             size="sm"
-            variant="primary"
-            className="w-full"
+            variant={isCompleted ? 'outline' : 'primary'}
+            className={isCompleted ? 'w-full opacity-40 cursor-not-allowed' : 'w-full'}
             icon={<UserCheck size={13} />}
-            disabled={pending}
-            onClick={onTake}
+            disabled={isCompleted || pending}
+            title={isCompleted ? 'अर्डर सम्पन्न भइसकेको छ' : undefined}
+            onClick={() => {
+              if (!isCompleted) onTake();
+            }}
           >
             काम लिनुहोस्
           </Button>
