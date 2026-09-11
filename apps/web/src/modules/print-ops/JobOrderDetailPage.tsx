@@ -408,9 +408,9 @@ export function JobOrderDetailPage() {
                 <Detail label="अर्डर प्रकार" value={isItemOrder ? 'सामान अर्डर' : 'प्रिन्ट अर्डर'} />
                 <Detail
                   label="मेसिन"
-                  value={details.machine || details.selectedMachine || details.machineName || 'तोकिएको छैन'}
+                  value={getMachineText(details.machine || details.selectedMachine || details.machineName)}
                 />
-                <Detail label="फिनिसिङ" value={details.finishing?.binding || details.finishing || 'तोकिएको छैन'} />
+                <Detail label="फिनिसिङ" value={getFinishingText(details.finishing)} />
                 <Detail
                   label="निर्देशन"
                   value={details.specialInstructions || details.designInstructions || order.notes || 'तोकिएको छैन'}
@@ -684,7 +684,50 @@ export function JobOrderDetailPage() {
   );
 }
 
-function Detail({ label, value }: { label: string; value: React.ReactNode }) { return <div><p className="text-[10px] font-bold uppercase tracking-wide text-stone-500">{label}</p><p className="mt-0.5 font-medium text-stone-900">{value}</p></div>; }
+const getFinishingText = (fin: any): string => {
+  if (!fin) return 'तोकिएको छैन';
+  if (typeof fin === 'string') return fin.trim() || 'तोकिएको छैन';
+  if (typeof fin === 'object') {
+    const parts: string[] = [];
+    if (fin.binding) parts.push(`बाइन्डिङ: ${fin.binding}`);
+    if (fin.coverLamination || fin.lamination) parts.push(`लेमिनेसन: ${fin.coverLamination || fin.lamination}`);
+    if (fin.foldingForms) parts.push(`फोल्डिङ: ${fin.foldingForms}`);
+    if (fin.totalFolderImpression) parts.push(`इम्प्रेसन: ${fin.totalFolderImpression}`);
+    if (fin.requiresNumbering && (fin.numberingFrom || fin.numberingTo)) {
+      parts.push(`नम्बरिङ: ${fin.numberingFrom || '१'} देखि ${fin.numberingTo || ''}`);
+    }
+    return parts.length > 0 ? parts.join(' | ') : 'तोकिएको छैन';
+  }
+  return 'तोकिएको छैन';
+};
+
+const getMachineText = (m: any): string => {
+  if (!m) return 'तोकिएको छैन';
+  if (typeof m === 'string') return m.trim() || 'तोकिएको छैन';
+  if (typeof m === 'object') {
+    return m.name || m.title || m.label || 'तोकिएको छैन';
+  }
+  return 'तोकिएको छैन';
+};
+
+function Detail({ label, value }: { label: string; value: React.ReactNode }) {
+  let content: React.ReactNode = value;
+  if (value === null || value === undefined || value === '') {
+    content = 'तोकिएको छैन';
+  } else if (typeof value === 'object' && !React.isValidElement(value)) {
+    content =
+      Object.values(value as Record<string, any>)
+        .filter((v) => typeof v === 'string' && v.trim())
+        .join(' | ') || 'तोकिएको छैन';
+  }
+
+  return (
+    <div>
+      <p className="text-[10px] font-bold uppercase tracking-wide text-stone-500">{label}</p>
+      <p className="mt-0.5 font-medium text-stone-900">{content}</p>
+    </div>
+  );
+}
 
 function activityLabel(type: string): string {
   const labels: Record<string, string> = {
