@@ -2,6 +2,7 @@ import { Entity, Column, Index, ManyToOne, JoinColumn } from 'typeorm';
 import { BaseEntity } from '../common/base.entity';
 import { JobOrderEntity } from './job-order.entity';
 import { EmployeeEntity } from '../payroll/employee.entity';
+import { CompanyEntity } from '../settings/company.entity';
 
 export interface DispatchItemRecord {
   sn: number;
@@ -24,8 +25,19 @@ export class DispatchOrderEntity extends BaseEntity {
   order?: JobOrderEntity;
 
   @Index()
-  @Column({ type: 'varchar', length: 64, unique: true, name: 'dispatch_number' })
+  @Column({ type: 'varchar', length: 64, name: 'dispatch_number' })
   dispatchNumber: string;
+
+  @Index()
+  @Column({ type: 'uuid', name: 'company_id', nullable: true })
+  companyId?: string | null;
+
+  @ManyToOne(() => CompanyEntity, { nullable: true, onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'company_id' })
+  company?: CompanyEntity | null;
+
+  @Column({ type: 'int', name: 'chalani_seq', nullable: true })
+  chalaniSeq?: number | null;
 
   @Column({ type: 'varchar', length: 32, name: 'dispatch_date' })
   dispatchDate: string;

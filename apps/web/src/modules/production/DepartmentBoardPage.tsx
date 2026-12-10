@@ -89,6 +89,9 @@ export const DepartmentBoardPage: React.FC = () => {
   const [priorityFilter, setPriorityFilter] = useState<string>('all');
   const [showCompleted, setShowCompleted] = useState(false);
   const [dispatchTargetOrder, setDispatchTargetOrder] = useState<JobOrder | null>(null);
+  const [assignTargetOrder, setAssignTargetOrder] = useState<JobOrder | null>(null);
+  const [assignEmployeeId, setAssignEmployeeId] = useState<string>('');
+  const [assignOwnerName, setAssignOwnerName] = useState<string>('');
   const [confirmState, setConfirmState] = useState<{
     title: string;
     description: string;
@@ -105,6 +108,31 @@ export const DepartmentBoardPage: React.FC = () => {
     queryKey: ['orders'],
     queryFn: api.getOrders,
   });
+
+  const { data: employees = [] } = useQuery({
+    queryKey: ['employees'],
+    queryFn: api.getEmployees,
+  });
+
+  const { data: machines = [] } = useQuery({
+    queryKey: ['parameters', 'machine'],
+    queryFn: () => api.getParameters('machine'),
+  });
+
+  const machineOwners = useMemo(() => {
+    const map = new Map<string, { ownerName: string; ownerId?: string; machineTitle: string }>();
+    for (const m of machines) {
+      const ownerName = m.detail?.ownerName?.trim();
+      if (ownerName && !map.has(ownerName)) {
+        map.set(ownerName, {
+          ownerName,
+          ownerId: m.detail?.ownerId || undefined,
+          machineTitle: m.title,
+        });
+      }
+    }
+    return Array.from(map.values());
+  }, [machines]);
 
   // Determine current active department
   const activeDepartment = useMemo(() => {
@@ -168,13 +196,22 @@ export const DepartmentBoardPage: React.FC = () => {
   });
 
   const assignTaskMutation = useMutation({
-    mutationFn: ({ id, employeeId }: { id: string; employeeId: string }) =>
-      api.assignOrder(id, employeeId),
+    mutationFn: ({ id, employeeId, assignedToName }: { id: string; employeeId?: string; assignedToName?: string }) =>
+      api.assignOrder(id, { employeeId, assignedToName }),
     onSuccess: () => {
+      setAssignTargetOrder(null);
+      setAssignEmployeeId('');
+      setAssignOwnerName('');
       refresh();
     },
     onError: showError,
   });
+
+  const openAssignModal = (order: JobOrder) => {
+    setAssignTargetOrder(order);
+    setAssignEmployeeId(order.assignedToEmployeeId || '');
+    setAssignOwnerName(order.assignedToName || order.assignedToEmployee?.nameNepali || '');
+  };
 
   // Filter orders belonging to active department
   const departmentOrders = useMemo(() => {
@@ -208,8 +245,7 @@ export const DepartmentBoardPage: React.FC = () => {
     order.status === 'completed' || order.stage === 'सम्पन्न';
 
   const isOrderStarted = (order: JobOrder) =>
-    !isOrderCompleted(order) &&
-    (order.status === 'started' || !!order.assignedToEmployeeId);
+    !isOrderCompleted(order) && order.status === 'started';
 
   const isOrderOpen = (order: JobOrder) =>
     !isOrderCompleted(order) && !isOrderStarted(order);
@@ -461,6 +497,7 @@ export const DepartmentBoardPage: React.FC = () => {
                   onDrop={() => dropTaskMutation.mutate(order.id)}
                   onMove={() => moveTaskMutation.mutate(order.id)}
                   onDispatch={() => setDispatchTargetOrder(order)}
+                  onAssign={() => openAssignModal(order)}
                   onReassign={() =>
                     confirmState?.action ||
                     setConfirmState({
@@ -521,6 +558,7 @@ export const DepartmentBoardPage: React.FC = () => {
                   onDrop={() => dropTaskMutation.mutate(order.id)}
                   onMove={() => moveTaskMutation.mutate(order.id)}
                   onDispatch={() => setDispatchTargetOrder(order)}
+                  onAssign={() => openAssignModal(order)}
                   onReassign={() => {
                     setConfirmState({
                       title: 'जिम्मेवारी पुनः तोक्ने',
@@ -579,6 +617,7 @@ export const DepartmentBoardPage: React.FC = () => {
                   onDrop={() => {}}
                   onMove={() => {}}
                   onDispatch={() => setDispatchTargetOrder(order)}
+                  onAssign={() => openAssignModal(order)}
                   onReassign={() => {}}
                   isTaking={false}
                   isDropping={false}
@@ -604,6 +643,103 @@ export const DepartmentBoardPage: React.FC = () => {
             refresh();
           }}
         />
+      )}
+
+      {/* Assign Work Modal (काम दिनुहोस्) */}
+      {assignTargetOrder && (
+        <div className="fixed inset-0 z-50 bg-stone-900/60 flex items-center justify-center p-4">
+          <div className="bg-white border border-stone-900 shadow-2xl w-full max-w-md p-5 space-y-4">
+            <div className="border-b border-stone-200 pb-2.5">
+              <h3 className="text-sm font-black text-stone-900 flex items-center gap-2">
+                <UserCheck className="w-4 h-4 text-teal-700" />
+                <span>काम दिनुहोस् (Assign Work)</span>
+              </h3>
+              <p className="text-xs text-stone-600 mt-0.5">
+                अर्डर: <strong className="font-mono">{assignTargetOrder.orderNumber}</strong> — {assignTargetOrder.jobTitle}
+              </p>
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs font-bold text-stone-700 mb-1">
+                  कर्मचारी छान्नुहोस् (Employee)
+                </label>
+                <select
+                  value={assignEmployeeId}
+                  onChange={(e) => {
+                    const empId = e.target.value;
+                    const emp = employees.find((item) => item.id === empId);
+                    setAssignEmployeeId(empId);
+                    setAssignOwnerName(emp ? emp.nameNepali : '');
+                  }}
+                  className="w-full px-3 py-2 text-xs border border-stone-300 bg-white text-stone-900 focus:outline-none focus:border-stone-900"
+                >
+                  <option value="">-- कर्मचारी छान्नुहोस् --</option>
+                  {employees.filter((emp) => emp.isActive).map((emp) => (
+                    <option key={emp.id} value={emp.id}>
+                      {emp.nameNepali} ({emp.designationNepali || emp.role})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {machineOwners.length > 0 && (
+                <div>
+                  <label className="block text-xs font-bold text-stone-700 mb-1">
+                    वा मेसिन धनी छान्नुहोस् (Machine Owner)
+                  </label>
+                  <select
+                    value={machineOwners.some((o) => o.ownerName === assignOwnerName) ? assignOwnerName : ''}
+                    onChange={(e) => {
+                      const ownerName = e.target.value;
+                      const owner = machineOwners.find((o) => o.ownerName === ownerName);
+                      setAssignEmployeeId(owner?.ownerId || '');
+                      setAssignOwnerName(ownerName);
+                    }}
+                    className="w-full px-3 py-2 text-xs border border-stone-300 bg-white text-stone-900 focus:outline-none focus:border-stone-900"
+                  >
+                    <option value="">-- मेसिन धनी छान्नुहोस् --</option>
+                    {machineOwners.map((o) => (
+                      <option key={o.ownerName} value={o.ownerName}>
+                        {o.ownerName} ({o.machineTitle})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
+
+            <div className="flex justify-end gap-2 pt-3 border-t border-stone-200">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setAssignTargetOrder(null);
+                  setAssignEmployeeId('');
+                  setAssignOwnerName('');
+                }}
+              >
+                रद्द गर्नुहोस्
+              </Button>
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                disabled={(!assignEmployeeId && !assignOwnerName) || assignTaskMutation.isPending}
+                onClick={() => {
+                  assignTaskMutation.mutate({
+                    id: assignTargetOrder.id,
+                    employeeId: assignEmployeeId || undefined,
+                    assignedToName: assignOwnerName || undefined,
+                  });
+                }}
+              >
+                {assignTaskMutation.isPending ? 'तोकिँदैछ...' : 'काम दिनुहोस्'}
+              </Button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Reassignment Confirmation Dialog */}
@@ -633,6 +769,7 @@ interface BoardTaskCardProps {
   onDrop: () => void;
   onMove: () => void;
   onDispatch: () => void;
+  onAssign: () => void;
   onReassign: () => void;
   isTaking: boolean;
   isDropping: boolean;
@@ -647,6 +784,7 @@ const BoardTaskCard: React.FC<BoardTaskCardProps> = ({
   onDrop,
   onMove,
   onDispatch,
+  onAssign,
   onReassign,
   isTaking,
   isDropping,
@@ -666,13 +804,15 @@ const BoardTaskCard: React.FC<BoardTaskCardProps> = ({
 
   // Check assignment
   const assignedToId = order.assignedToEmployeeId;
-  const isAssigned = !!assignedToId;
+  const isAssigned = Boolean(assignedToId || order.assignedToName);
   const isAssignedToMe =
-    isAssigned &&
+    Boolean(assignedToId) &&
     (assignedToId === currentUser?.id ||
       order.assignedToEmployee?.employeeCode === currentUser?.employeeCode);
   const isAssignedToOther = isAssigned && !isAssignedToMe;
-  const assigneeName = order.assignedToEmployee?.nameNepali || 'तोकिएको छैन';
+  const assigneeName = order.assignedToEmployee?.nameNepali || order.assignedToName || 'तोकिएको छैन';
+  const isStarted = order.status === 'started';
+  const isAdmin = currentUser?.role === 'admin';
 
   // Comments / Activities query
   const { data: activities = [], refetch: refetchActivities } = useQuery({
@@ -788,8 +928,20 @@ const BoardTaskCard: React.FC<BoardTaskCardProps> = ({
           <ExternalLink size={12} />
         </Link>
 
-        <div className="flex items-center gap-1.5">
-          {!isCompleted && !isAssigned && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {!isCompleted && (
+            <button
+              type="button"
+              onClick={onAssign}
+              className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-bold border border-teal-600 bg-teal-50 hover:bg-teal-100 text-teal-800 shadow-2xs"
+              title="कर्मचारी वा मेसिन धनीलाई काम दिनुहोस्"
+            >
+              <UserCheck size={12} />
+              <span>काम दिनुहोस्</span>
+            </button>
+          )}
+
+          {!isCompleted && !isStarted && (
             <button
               type="button"
               onClick={onTake}
@@ -801,7 +953,7 @@ const BoardTaskCard: React.FC<BoardTaskCardProps> = ({
             </button>
           )}
 
-          {!isCompleted && isAssignedToMe && (
+          {!isCompleted && isStarted && (isAssignedToMe || isAdmin || !assignedToId) && (
             <>
               <button
                 type="button"
@@ -837,7 +989,7 @@ const BoardTaskCard: React.FC<BoardTaskCardProps> = ({
             </>
           )}
 
-          {!isCompleted && isAssignedToOther && (
+          {!isCompleted && isStarted && isAssignedToOther && !isAdmin && (
             <button
               type="button"
               onClick={onReassign}

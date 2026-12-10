@@ -9,6 +9,11 @@ import { MeasurementUnitEntity } from './measurement-unit.entity';
 import { SetupParameterEntity } from './setup-parameter.entity';
 import { ItemEntity } from './item.entity';
 import { CompanyInfoEntity } from './company-info.entity';
+import {
+  CompanyEntity,
+  CompanyMetadataEntity,
+  CompanyChalaniSequenceEntity,
+} from './company.entity';
 import { EmployeeEntity } from '../payroll/employee.entity';
 import { ILike } from 'typeorm';
 
@@ -1176,7 +1181,39 @@ export class SettingsService {
     return this.getCompanyInfoMap();
   }
 
-  async getNextDispatchNumberPreview(): Promise<{ nextNumber: string; prefix: string; suffix: string; sn: number }> {
+  async getNextDispatchNumberPreview(companyId?: string): Promise<{ nextNumber: string; prefix: string; suffix: string; sn: number; companyId?: string }> {
+    const toNepaliDigits = (num: number | string) =>
+      String(num).replace(/[0-9]/g, (d) => ['०', '१', '२', '३', '४', '५', '६', '७', '८', '९'][parseInt(d, 10)]);
+
+    if (isDatabaseConnected || AppDataSource.isInitialized) {
+      const companyRepo = AppDataSource.getRepository(CompanyEntity);
+      let company: CompanyEntity | null = null;
+      if (companyId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(companyId)) {
+        company = await companyRepo.findOne({ where: { id: companyId } });
+      }
+      if (!company) {
+        company = await companyRepo.findOne({ where: { isDefault: true, isActive: true } })
+          || await companyRepo.findOne({ where: { isActive: true }, order: { createdAt: 'ASC' } });
+      }
+
+      if (company) {
+        const prefix = company.dispatchPrefix ?? 'DB-२०८१-';
+        const suffix = company.dispatchSuffix ?? '';
+        const padLength = Math.max(1, Number(company.dispatchSnPad) || 3);
+        const seqRepo = AppDataSource.getRepository(CompanyChalaniSequenceEntity);
+        const seq = await seqRepo.findOne({ where: { companyId: company.id } });
+        const sn = (seq?.lastNumber ?? 0) + 1;
+        const padded = toNepaliDigits(String(sn).padStart(padLength, '0'));
+        return {
+          nextNumber: `${prefix}${padded}${suffix}`,
+          prefix,
+          suffix,
+          sn,
+          companyId: company.id,
+        };
+      }
+    }
+
     const info = await this.getCompanyInfoMap();
     const prefix = info.dispatch_prefix ?? 'DB-२०८१-';
     const suffix = info.dispatch_suffix ?? '';
@@ -1198,9 +1235,6 @@ export class SettingsService {
       }
     }
 
-    const toNepaliDigits = (num: number | string) =>
-      String(num).replace(/[0-9]/g, (d) => ['०', '१', '२', '३', '४', '५', '६', '७', '८', '९'][parseInt(d, 10)]);
-
     const padded = toNepaliDigits(String(sn).padStart(padLength, '0'));
     const nextNumber = `${prefix}${padded}${suffix}`;
 
@@ -1210,6 +1244,196 @@ export class SettingsService {
       suffix,
       sn,
     };
+  }
+
+  // -------------------------------------------------------------
+  // Multi-Company Management (कम्पनी व्यवस्थापन र स्वतन्त्र चलानी)
+  // -------------------------------------------------------------
+  async getCompanies(): Promise<Array<CompanyEntity & { metadata: Record<string, string>; lastChalaniNumber: number; nextChalaniNumber: number }>> {
+    if (!isDatabaseConnected && !AppDataSource.isInitialized) return [];
+    const companyRepo = AppDataSource.getRepository(CompanyEntity);
+    const metaRepo = AppDataSource.getRepository(CompanyMetadataEntity);
+    const seqRepo = AppDataSource.getRepository(CompanyChalaniSequenceEntity);
+
+    const companies = await companyRepo.find({
+      where: { isActive: true },
+      order: { isDefault: 'DESC', createdAt: 'ASC' },
+    });
+
+    const allMeta = await metaRepo.find();
+    const allSeq = await seqRepo.find();
+
+    const metaByCompany = new Map<string, Record<string, string>>();
+    for (const m of allMeta) {
+      if (!metaByCompany.has(m.companyId)) metaByCompany.set(m.companyId, {});
+      metaByCompany.get(m.companyId)![m.key] = m.value ?? '';
+    }
+
+    const seqByCompany = new Map<string, number>();
+    for (const s of allSeq) {
+      seqByCompany.set(s.companyId, Number(s.lastNumber) || 0);
+    }
+
+    return companies.map((c) => {
+      const last = seqByCompany.get(c.id) ?? 0;
+      return {
+        ...c,
+        metadata: metaByCompany.get(c.id) || {},
+        lastChalaniNumber: last,
+        nextChalaniNumber: last + 1,
+      };
+    });
+  }
+
+  async createCompany(data: Partial<CompanyEntity> & { metadata?: Record<string, string> }) {
+    if (!isDatabaseConnected && !AppDataSource.isInitialized) throw new Error('डाटाबेस जडान उपलब्ध छैन');
+    const name = data.name?.trim();
+    if (!name) throw new Error('कम्पनीको नाम अनिवार्य छ।');
+
+    return AppDataSource.transaction(async (manager) => {
+      const companyRepo = manager.getRepository(CompanyEntity);
+      const seqRepo = manager.getRepository(CompanyChalaniSequenceEntity);
+      const metaRepo = manager.getRepository(CompanyMetadataEntity);
+
+      if (data.isDefault) {
+        await companyRepo.update({}, { isDefault: false });
+      }
+
+      const rawCode = data.code?.trim() || name.toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9\-_]/g, '') || `comp-${Date.now()}`;
+      const existingCode = await companyRepo.findOne({ where: { code: rawCode } });
+      const finalCode = existingCode ? `${rawCode}-${Date.now().toString().slice(-4)}` : rawCode;
+
+      const company = companyRepo.create({
+        name,
+        nameEn: data.nameEn?.trim() || '',
+        code: finalCode,
+        pan: data.pan?.trim() || '',
+        vat: data.vat?.trim() || '',
+        address: data.address?.trim() || '',
+        dispatchFrom: data.dispatchFrom?.trim() || '',
+        phone: data.phone?.trim() || '',
+        email: data.email?.trim() || '',
+        website: data.website?.trim() || '',
+        authorizedSignatoryName: data.authorizedSignatoryName?.trim() || 'अधिकारिक प्रतिनिधि',
+        dispatchPrefix: data.dispatchPrefix !== undefined ? String(data.dispatchPrefix) : 'DB-२०८१-',
+        dispatchSuffix: data.dispatchSuffix !== undefined ? String(data.dispatchSuffix) : '',
+        dispatchSnPad: Math.max(1, Number(data.dispatchSnPad) || 3),
+        dispatchTerms: data.dispatchTerms || 'यो कागजात प्रिन्टफ्लो कम्प्युटर प्रणालीबाट उत्पन्न गरिएको आधिकारीक डिस्प्याच चलानी बिल हो।',
+        isDefault: Boolean(data.isDefault),
+        isActive: true,
+      });
+
+      const saved = await companyRepo.save(company);
+
+      // Initialize Chalani sequence at 0 so first Chalani is 1
+      await seqRepo.save(seqRepo.create({ companyId: saved.id, lastNumber: 0 }));
+
+      if (data.metadata && typeof data.metadata === 'object') {
+        for (const [k, v] of Object.entries(data.metadata)) {
+          const cleanK = k.trim();
+          if (!cleanK) continue;
+          await metaRepo.save(metaRepo.create({ companyId: saved.id, key: cleanK, value: String(v ?? '') }));
+        }
+      }
+
+      return {
+        ...saved,
+        metadata: data.metadata || {},
+        lastChalaniNumber: 0,
+        nextChalaniNumber: 1,
+      };
+    });
+  }
+
+  async updateCompany(id: string, data: Partial<CompanyEntity> & { metadata?: Record<string, string> }) {
+    if (!isDatabaseConnected && !AppDataSource.isInitialized) throw new Error('डाटाबेस जडान उपलब्ध छैन');
+
+    return AppDataSource.transaction(async (manager) => {
+      const companyRepo = manager.getRepository(CompanyEntity);
+      const metaRepo = manager.getRepository(CompanyMetadataEntity);
+      const seqRepo = manager.getRepository(CompanyChalaniSequenceEntity);
+
+      const company = await companyRepo.findOne({ where: { id } });
+      if (!company) throw new Error('कम्पनी फेला परेन');
+
+      if (data.isDefault === true) {
+        await companyRepo.update({}, { isDefault: false });
+      }
+
+      if (data.name !== undefined) company.name = data.name.trim() || company.name;
+      if (data.nameEn !== undefined) company.nameEn = data.nameEn;
+      if (data.pan !== undefined) company.pan = data.pan;
+      if (data.vat !== undefined) company.vat = data.vat;
+      if (data.address !== undefined) company.address = data.address;
+      if (data.dispatchFrom !== undefined) company.dispatchFrom = data.dispatchFrom;
+      if (data.phone !== undefined) company.phone = data.phone;
+      if (data.email !== undefined) company.email = data.email;
+      if (data.website !== undefined) company.website = data.website;
+      if (data.authorizedSignatoryName !== undefined) company.authorizedSignatoryName = data.authorizedSignatoryName;
+      if (data.dispatchPrefix !== undefined) company.dispatchPrefix = data.dispatchPrefix;
+      if (data.dispatchSuffix !== undefined) company.dispatchSuffix = data.dispatchSuffix;
+      if (data.dispatchSnPad !== undefined) company.dispatchSnPad = Math.max(1, Number(data.dispatchSnPad) || 3);
+      if (data.dispatchTerms !== undefined) company.dispatchTerms = data.dispatchTerms;
+      if (data.isDefault !== undefined) company.isDefault = data.isDefault;
+
+      const saved = await companyRepo.save(company);
+
+      // Update company-specific metadata if provided (replace keys for this company only)
+      if (data.metadata && typeof data.metadata === 'object') {
+        const existingRows = await metaRepo.find({ where: { companyId: saved.id } });
+        const incomingKeys = new Set(Object.keys(data.metadata).map((k) => k.trim()).filter(Boolean));
+        for (const row of existingRows) {
+          if (!incomingKeys.has(row.key)) {
+            await metaRepo.remove(row);
+          }
+        }
+        for (const [k, v] of Object.entries(data.metadata)) {
+          const cleanK = k.trim();
+          if (!cleanK) continue;
+          const existing = existingRows.find((r) => r.key === cleanK);
+          if (existing) {
+            existing.value = String(v ?? '');
+            await metaRepo.save(existing);
+          } else {
+            await metaRepo.save(metaRepo.create({ companyId: saved.id, key: cleanK, value: String(v ?? '') }));
+          }
+        }
+      }
+
+      const finalMetaRows = await metaRepo.find({ where: { companyId: saved.id } });
+      const metadata: Record<string, string> = {};
+      for (const r of finalMetaRows) metadata[r.key] = r.value ?? '';
+
+      const seq = await seqRepo.findOne({ where: { companyId: saved.id } });
+      const last = Number(seq?.lastNumber) || 0;
+
+      return {
+        ...saved,
+        metadata,
+        lastChalaniNumber: last,
+        nextChalaniNumber: last + 1,
+      };
+    });
+  }
+
+  async deleteCompany(id: string): Promise<boolean> {
+    if (!isDatabaseConnected && !AppDataSource.isInitialized) throw new Error('डाटाबेस जडान उपलब्ध छैन');
+    const companyRepo = AppDataSource.getRepository(CompanyEntity);
+    const all = await companyRepo.find({ where: { isActive: true } });
+    if (all.length <= 1) {
+      throw new Error('कम्तीमा एउटा कम्पनी प्रणालीमा रहनुपर्छ।');
+    }
+    const target = all.find((c) => c.id === id);
+    if (!target) throw new Error('कम्पनी फेला परेन');
+    await companyRepo.softDelete(id);
+    if (target.isDefault) {
+      const nextDefault = all.find((c) => c.id !== id);
+      if (nextDefault) {
+        nextDefault.isDefault = true;
+        await companyRepo.save(nextDefault);
+      }
+    }
+    return true;
   }
 }
 

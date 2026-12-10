@@ -12,6 +12,8 @@ import {
   Phone,
   Hash,
   ChevronDown,
+  UserCheck,
+  X,
 } from 'lucide-react';
 import { api, Customer } from '../../services/api';
 import {
@@ -38,6 +40,11 @@ export const NewOrderPage: React.FC = () => {
 
   // Template Type Switcher ('print-order' or 'product-order')
   const [templateType, setTemplateType] = useState<OrderTemplateType>('print-order');
+
+  // Order Assignment State (अर्डर तोक्नुहोस् / काम दिनुहोस्)
+  const [showAssignPanel, setShowAssignPanel] = useState(false);
+  const [assignedToEmployeeId, setAssignedToEmployeeId] = useState<string>('');
+  const [assignedToName, setAssignedToName] = useState<string>('');
 
   // Queries for setup parameters, catalog items, and existing customers
   const { data: customers = [] } = useQuery({
@@ -151,6 +158,11 @@ export const NewOrderPage: React.FC = () => {
 
     setTemplateType(isProduct ? 'product-order' : 'print-order');
     setSelectedCustomerId(existingOrder.customerId || null);
+    setAssignedToEmployeeId(existingOrder.assignedToEmployeeId || '');
+    setAssignedToName(existingOrder.assignedToName || existingOrder.assignedToEmployee?.nameNepali || '');
+    if (existingOrder.assignedToEmployeeId || existingOrder.assignedToName) {
+      setShowAssignPanel(true);
+    }
 
     const cf = details.customerForm || {};
     setCustomerForm({
@@ -268,15 +280,42 @@ export const NewOrderPage: React.FC = () => {
     },
   });
 
+  const assignNowMutation = useMutation({
+    mutationFn: () =>
+      api.assignOrder(id!, {
+        employeeId: assignedToEmployeeId || undefined,
+        assignedToName: assignedToName || undefined,
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['orders'] });
+      queryClient.invalidateQueries({ queryKey: ['order', id] });
+      alert('जिम्मेवार व्यक्ति सफलतापूर्वक तोकियो!');
+    },
+    onError: (err: any) => {
+      alert(err.message || 'जिम्मेवारी तोक्न सकिएन');
+    },
+  });
+
+  // Unique machine owners from setup_parameters (group: machine)
+  const machineOwners = useMemo(() => {
+    const map = new Map<string, { ownerName: string; ownerId?: string; machineTitle: string }>();
+    for (const m of machines) {
+      const ownerName = m.detail?.ownerName?.trim();
+      if (ownerName && !map.has(ownerName)) {
+        map.set(ownerName, {
+          ownerName,
+          ownerId: m.detail?.ownerId || undefined,
+          machineTitle: m.title,
+        });
+      }
+    }
+    return Array.from(map.values());
+  }, [machines]);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
     const rawCustomerName = (customerForm.companyName || customerForm.contactPerson).trim();
-    if (!selectedCustomerId && !rawCustomerName) {
-      alert('कृपया अर्डर दिने ग्राहक वा कम्पनीको नाम राख्नुहोस्।');
-      return;
-    }
-
     const customerId = selectedCustomerId || undefined;
     const customerName = rawCustomerName || 'अज्ञात ग्राहक';
 
@@ -322,6 +361,8 @@ export const NewOrderPage: React.FC = () => {
         customerId,
         customerName,
         phone: customerForm.mobile || '',
+        assignedToEmployeeId: assignedToEmployeeId || undefined,
+        assignedToName: assignedToName || undefined,
         jobTitle: printFormData.jobTitle.trim(),
         paperType: printFormData.specRows[0]?.paperQuality || 'आर्ट पेपर',
         quantity: Number(printFormData.quantity || 1),
@@ -380,6 +421,8 @@ export const NewOrderPage: React.FC = () => {
         customerId,
         customerName,
         phone: customerForm.mobile || '',
+        assignedToEmployeeId: assignedToEmployeeId || undefined,
+        assignedToName: assignedToName || undefined,
         jobTitle: rawTitle,
         paperType: 'सामान / स्टोर आपूर्ति',
         quantity: activeProductRows.length,
@@ -460,8 +503,112 @@ export const NewOrderPage: React.FC = () => {
             <Package className="w-3.5 h-3.5" />
             <span>सामान अर्डर (Product Order)</span>
           </button>
+
+          <button
+            type="button"
+            onClick={() => setShowAssignPanel((prev) => !prev)}
+            className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold transition-all rounded-none border-l border-stone-300 ${
+              showAssignPanel || assignedToEmployeeId || assignedToName
+                ? 'bg-teal-700 text-white shadow-xs'
+                : 'text-stone-700 hover:text-stone-950 hover:bg-stone-200/60'
+            }`}
+          >
+            <UserCheck className="w-3.5 h-3.5" />
+            <span>
+              अर्डर तोक्नुहोस् (Order Assign To)
+              {assignedToName ? `: ${assignedToName}` : ''}
+            </span>
+          </button>
         </div>
       </div>
+
+      {/* Inline Order Assignment Panel (काम दिनुहोस् / Order Assign To) */}
+      {showAssignPanel && (
+        <div className="p-3.5 border border-teal-300 bg-teal-50/60 shadow-2xs rounded-none flex flex-wrap items-end justify-between gap-3">
+          <div className="flex flex-wrap items-end gap-3 flex-1 min-w-[260px]">
+            <div className="min-w-[220px] flex-1 max-w-xs">
+              <label className="block text-[11px] font-bold text-stone-800 mb-1">
+                कर्मचारी छान्नुहोस् (Employee)
+              </label>
+              <select
+                value={assignedToEmployeeId}
+                onChange={(e) => {
+                  const empId = e.target.value;
+                  const emp = employees.find((item) => item.id === empId);
+                  setAssignedToEmployeeId(empId);
+                  setAssignedToName(emp ? emp.nameNepali : '');
+                }}
+                className="w-full text-xs px-2.5 py-1.5 bg-white border border-stone-300 font-semibold text-stone-900 focus:outline-none focus:border-stone-900 rounded-none"
+              >
+                <option value="">-- कर्मचारी छान्नुहोस् --</option>
+                {employees.filter((emp) => emp.isActive).map((emp) => (
+                  <option key={emp.id} value={emp.id}>
+                    {emp.nameNepali} ({emp.designationNepali || emp.role})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {machineOwners.length > 0 && (
+              <div className="min-w-[220px] flex-1 max-w-xs">
+                <label className="block text-[11px] font-bold text-stone-800 mb-1">
+                  वा मेसिन धनी छान्नुहोस् (Machine Owner)
+                </label>
+                <select
+                  value={machineOwners.some((o) => o.ownerName === assignedToName) ? assignedToName : ''}
+                  onChange={(e) => {
+                    const ownerName = e.target.value;
+                    const owner = machineOwners.find((o) => o.ownerName === ownerName);
+                    setAssignedToEmployeeId(owner?.ownerId || '');
+                    setAssignedToName(ownerName);
+                  }}
+                  className="w-full text-xs px-2.5 py-1.5 bg-white border border-stone-300 font-semibold text-stone-900 focus:outline-none focus:border-stone-900 rounded-none"
+                >
+                  <option value="">-- मेसिन धनी छान्नुहोस् --</option>
+                  {machineOwners.map((o) => (
+                    <option key={o.ownerName} value={o.ownerName}>
+                      {o.ownerName} ({o.machineTitle})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            <div className="flex items-center gap-2">
+              {isEdit && (
+                <button
+                  type="button"
+                  disabled={(!assignedToEmployeeId && !assignedToName) || assignNowMutation.isPending}
+                  onClick={() => assignNowMutation.mutate()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold rounded-none disabled:opacity-50"
+                >
+                  <UserCheck className="w-3.5 h-3.5" />
+                  <span>{assignNowMutation.isPending ? 'तोकिँदैछ...' : 'काम दिनुहोस् (Assign Work)'}</span>
+                </button>
+              )}
+              {(assignedToEmployeeId || assignedToName) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAssignedToEmployeeId('');
+                    setAssignedToName('');
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 border border-stone-300 bg-white hover:bg-stone-100 text-stone-700 text-xs font-semibold rounded-none"
+                >
+                  <X className="w-3 h-3" />
+                  <span>हटाउनुहोस्</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="text-[11px] font-semibold text-teal-900">
+            {assignedToName
+              ? `तोकिएको: ${assignedToName}`
+              : 'जिम्मेवार व्यक्ति चयन गरी अर्डर दर्ता गर्नुहोस्'}
+          </div>
+        </div>
+      )}
 
       <form onSubmit={handleSubmit} className="space-y-4">
         {/* --------------------------------------------------------------------- */}
@@ -510,14 +657,13 @@ export const NewOrderPage: React.FC = () => {
               <label className="block text-[10px] font-bold text-stone-700 mb-1 flex items-center justify-between">
                 <span className="flex items-center gap-1">
                   <Building2 className="w-3 h-3" />
-                  कम्पनी वा ग्राहकको नाम *:
+                  कम्पनी वा ग्राहकको नाम (ऐच्छिक):
                 </span>
                 <span className="text-[9px] text-stone-400 font-normal">सुझाव वा नयाँ</span>
               </label>
               <div className="relative">
                 <input
                   type="text"
-                  required
                   value={customerForm.companyName}
                   onChange={(e) => {
                     setCustomerForm({ ...customerForm, companyName: e.target.value });
@@ -670,6 +816,15 @@ export const NewOrderPage: React.FC = () => {
           </span>
 
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowAssignPanel((prev) => !prev)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 border border-teal-600 text-teal-800 bg-teal-50 hover:bg-teal-100 text-xs font-bold rounded-none transition-colors"
+            >
+              <UserCheck className="w-3.5 h-3.5" />
+              <span>काम दिनुहोस् (Assign Work)</span>
+            </button>
+
             <button
               type="button"
               onClick={() => navigate(isEdit ? `/orders/${id}` : '/orders')}

@@ -13,12 +13,13 @@ import { OrderActivityEntity, OrderActivityType } from './order-activity.entity'
 import { OrderEditLogEntity, OrderFieldChange } from './order-edit-log.entity';
 import { DispatchOrderEntity } from './dispatch-order.entity';
 import { CompanyInfoEntity } from '../settings/company-info.entity';
+import { CompanyEntity } from '../settings/company.entity';
 
 const isValidUuid = (value?: string): boolean =>
   typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 
 const orderRelations = [
-  'orderType', 'customer', 'assignedToEmployee', 'parentOrder', 'workflowTemplate',
+  'orderType', 'customer', 'assignedToEmployee', 'company', 'parentOrder', 'workflowTemplate',
   'workflowTemplate.steps', 'workflowTemplate.steps.department',
 ];
 
@@ -228,6 +229,25 @@ export class PrintOpsService {
         order.customerId = data.customerId || undefined;
       }
 
+      // Check companyId / assignment changes
+      if (data.companyId !== undefined) {
+        order.companyId = data.companyId || null;
+      }
+      if (data.assignedToEmployeeId !== undefined || data.assignedToName !== undefined) {
+        if (data.assignedToEmployeeId && isValidUuid(data.assignedToEmployeeId)) {
+          const emp = await manager.getRepository(EmployeeEntity).findOne({ where: { id: data.assignedToEmployeeId } });
+          if (emp) {
+            order.assignedToEmployeeId = emp.id;
+            order.assignedToName = emp.nameNepali;
+          }
+        } else if (data.assignedToEmployeeId === null) {
+          order.assignedToEmployeeId = null;
+          order.assignedToName = data.assignedToName || null;
+        } else if (data.assignedToName !== undefined) {
+          order.assignedToName = data.assignedToName || null;
+        }
+      }
+
       // Check workflow template change
       if (data.workflowTemplateId && data.workflowTemplateId !== order.workflowTemplateId) {
         const oldTemplateName = order.workflowTemplate?.nameNepali || 'पुरानो ढाँचा';
@@ -300,10 +320,26 @@ export class PrintOpsService {
       const orderRepository = manager.getRepository(JobOrderEntity);
       const orderNumber = `PF-२०८१-${Math.floor(100 + Math.random() * 900)}`;
       const trackingCode = `TRK-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+
+      let resolvedEmployeeId: string | null = null;
+      let resolvedAssignedName: string | null = data.assignedToName?.trim() || null;
+      if (data.assignedToEmployeeId && isValidUuid(data.assignedToEmployeeId)) {
+        const emp = await manager.getRepository(EmployeeEntity).findOne({
+          where: { id: data.assignedToEmployeeId, isActive: true },
+        });
+        if (emp) {
+          resolvedEmployeeId = emp.id;
+          resolvedAssignedName = emp.nameNepali;
+        }
+      }
+
       const order = orderRepository.create({
         orderNumber, trackingCode, orderTypeId: data.orderTypeId || undefined,
         workflowTemplateId: template.id, customerId: data.customerId || undefined,
-        jobTitle: data.jobTitle || 'शीर्षकविहीन जब', customerName: data.customerName || 'अज्ञात ग्राहक',
+        companyId: data.companyId || null,
+        assignedToEmployeeId: resolvedEmployeeId,
+        assignedToName: resolvedAssignedName,
+        jobTitle: data.jobTitle || 'शीर्षकविहीन जब', customerName: data.customerName?.trim() || 'अज्ञात ग्राहक',
         phone: data.phone || '', paperType: data.paperType || '१०० जीएसएम आर्ट पेपर',
         quantity: data.quantity || 1, stage: this.stageForDepartment(initialDepartment),
         currentDepartmentCode: initialDepartment.code, status: 'open', priority: data.priority || 'standard',
@@ -320,6 +356,15 @@ export class PrintOpsService {
         activityType: 'order_created', message: `नयाँ अर्डर दर्ता भयो: ${saved.orderNumber} (${saved.jobTitle})`,
         toDepartment: initialDepartment.code, toStatus: 'open',
       }));
+      if (resolvedEmployeeId || resolvedAssignedName) {
+        await manager.getRepository(OrderActivityEntity).save(this.createActivity(manager, {
+          orderId: saved.id, actorUserId: actor.id, assignedEmployeeId: resolvedEmployeeId || undefined,
+          actorName: actor.name, department: initialDepartment.code,
+          activityType: 'task_assigned',
+          message: `अर्डर दर्ता सँगै जिम्मेवारी तोकियो: ${resolvedAssignedName || ''}`,
+          toStatus: 'open',
+        }));
+      }
 
       const draftedRepository = manager.getRepository(DraftedListEntity);
       if (!data.customerId && data.customerName && data.customerName !== 'अज्ञात ग्राहक') {
@@ -367,7 +412,7 @@ export class PrintOpsService {
       const order = await repository.findOne({ where: { id }, lock: { mode: 'pessimistic_write' } });
       if (!order) throw new Error('Order not found');
       if (order.status === 'completed' || order.stage === 'सम्पन्न') throw new Error('A completed order cannot be claimed');
-      if (order.assignedToEmployeeId && order.assignedToEmployeeId !== actor.id) {
+      if (order.assignedToEmployeeId && order.assignedToEmployeeId !== actor.id && actor.role !== 'admin') {
         throw new Error('This task is already assigned to another employee');
       }
       const steps = await this.getTemplateSteps(manager, order.workflowTemplateId);
@@ -377,12 +422,15 @@ export class PrintOpsService {
         throw new Error(`Role '${currentStep.requiredRole}' is required to claim this workflow stage`);
       }
       const previousStatus = order.status;
-      order.assignedToEmployeeId = actor.id;
-      if (order.status === 'open') order.status = 'started';
+      if (!order.assignedToEmployeeId || actor.role === 'admin') {
+        order.assignedToEmployeeId = order.assignedToEmployeeId || actor.id;
+        order.assignedToName = order.assignedToName || actor.name;
+      }
+      order.status = 'started';
       await repository.save(order);
       await manager.getRepository(OrderActivityEntity).save(this.createActivity(manager, {
-        orderId: order.id, actorUserId: actor.id, assignedEmployeeId: actor.id, actorName: actor.name,
-        department: order.currentDepartmentCode, activityType: 'ownership_taken', message: 'कामको जिम्मेवारी लिइयो।',
+        orderId: order.id, actorUserId: actor.id, assignedEmployeeId: order.assignedToEmployeeId || actor.id, actorName: actor.name,
+        department: order.currentDepartmentCode, activityType: 'ownership_taken', message: 'कामको जिम्मेवारी लिइयो (सुरु गरियो)।',
         fromStatus: previousStatus, toStatus: order.status,
       }));
     });
@@ -396,15 +444,21 @@ export class PrintOpsService {
       const repository = manager.getRepository(JobOrderEntity);
       const order = await repository.findOne({ where: { id }, lock: { mode: 'pessimistic_write' } });
       if (!order) throw new Error('Order not found');
-      if (!order.assignedToEmployeeId) throw new Error('This task is not assigned');
-      if (actor.role !== 'admin' && order.assignedToEmployeeId !== actor.id) throw new Error('This task is not assigned to you');
+      if (order.status === 'completed') throw new Error('A completed order cannot be left');
+      if (order.status !== 'started' && !order.assignedToEmployeeId) throw new Error('This task is not started');
+      if (actor.role !== 'admin' && order.assignedToEmployeeId && order.assignedToEmployeeId !== actor.id) {
+        throw new Error('This task is not assigned to you');
+      }
       const previousAssignee = order.assignedToEmployeeId;
+      const previousStatus = order.status;
       order.assignedToEmployeeId = null;
+      order.assignedToName = null;
+      order.status = 'open';
       await repository.save(order);
       await manager.getRepository(OrderActivityEntity).save(this.createActivity(manager, {
-        orderId: order.id, actorUserId: actor.id, assignedEmployeeId: previousAssignee, actorName: actor.name,
-        department: order.currentDepartmentCode, activityType: 'ownership_dropped', message: 'कामको जिम्मेवारी छोडियो।',
-        toStatus: order.status,
+        orderId: order.id, actorUserId: actor.id, assignedEmployeeId: previousAssignee || undefined, actorName: actor.name,
+        department: order.currentDepartmentCode, activityType: 'ownership_dropped', message: 'काम छोडियो र खुला सूचीमा फिर्ता गरियो।',
+        fromStatus: previousStatus, toStatus: 'open',
       }));
     });
     return this.getOrderWithRelations(id);
@@ -439,6 +493,7 @@ export class PrintOpsService {
       if (nextStep) {
         order.currentDepartmentCode = nextStep.department.code;
         order.stage = this.stageForDepartment(nextStep.department);
+        order.status = 'open';
         activityType = 'department_moved';
         message = 'काम कार्यप्रवाहको अर्को विभागमा पठाइयो।';
       } else {
@@ -448,6 +503,7 @@ export class PrintOpsService {
         message = 'अन्तिम कार्यप्रवाह चरणमा अर्डर सम्पन्न गरियो।';
       }
       order.assignedToEmployeeId = null;
+      order.assignedToName = null;
       await repository.save(order);
       await manager.getRepository(OrderActivityEntity).save(this.createActivity(manager, {
         orderId: order.id, actorUserId: actor.id, assignedEmployeeId: previousAssignee, actorName: actor.name,
@@ -586,36 +642,58 @@ export class PrintOpsService {
     return this.getOrderWithRelations(childId);
   }
 
-  async assignOrder(id: string, employeeId: string, user?: AuthUser): Promise<JobOrderEntity> {
+  async assignOrder(
+    id: string,
+    target: string | { employeeId?: string; assignedToName?: string },
+    user?: AuthUser
+  ): Promise<JobOrderEntity> {
     requireDatabase();
     const actor = requireUser(user);
-    if (actor.role !== 'admin') throw new Error('Only administrators can assign tasks');
-    if (!isValidUuid(employeeId)) throw new Error('A valid employee is required');
+    const employeeId = typeof target === 'string' ? target : target?.employeeId;
+    const assignedToNameInput = typeof target === 'string' ? undefined : target?.assignedToName?.trim();
+
+    if (!employeeId && !assignedToNameInput) {
+      throw new Error('जिम्मेवार कर्मचारी वा मेसिन धनी छान्नुहोस्');
+    }
+    if (employeeId && !isValidUuid(employeeId)) {
+      throw new Error('A valid employee is required');
+    }
+
     await AppDataSource.transaction(async (manager) => {
-      const employee = await manager.getRepository(EmployeeEntity).findOne({
-        where: { id: employeeId, isActive: true },
-        relations: ['roleRecord'],
-      });
-      if (!employee) throw new Error('Employee not found');
+      let employee: EmployeeEntity | null = null;
+      if (employeeId) {
+        employee = await manager.getRepository(EmployeeEntity).findOne({
+          where: { id: employeeId, isActive: true },
+          relations: ['roleRecord'],
+        });
+        if (!employee) throw new Error('Employee not found');
+      }
+
       const repository = manager.getRepository(JobOrderEntity);
       const order = await repository.findOne({ where: { id }, lock: { mode: 'pessimistic_write' } });
       if (!order) throw new Error('Order not found');
       if (order.status === 'completed') throw new Error('A completed order cannot be assigned');
-      const steps = await this.getTemplateSteps(manager, order.workflowTemplateId);
-      const currentStep = steps.find((step) => step.department.code === order.currentDepartmentCode);
-      if (!currentStep) throw new Error('The current department is not part of the selected workflow');
-      const employeeRole = employee.roleRecord?.code || employee.role;
-      if (employeeRole !== 'admin' && currentStep.requiredRole && employeeRole !== currentStep.requiredRole) {
-        throw new Error(`The selected employee requires role '${currentStep.requiredRole}' for this workflow stage`);
-      }
+
       const previousStatus = order.status;
-      order.assignedToEmployeeId = employee.id;
-      if (order.status === 'open') order.status = 'started';
+      if (employee) {
+        order.assignedToEmployeeId = employee.id;
+        order.assignedToName = employee.nameNepali;
+      } else {
+        order.assignedToEmployeeId = null;
+        order.assignedToName = assignedToNameInput || null;
+      }
+
       await repository.save(order);
       await manager.getRepository(OrderActivityEntity).save(this.createActivity(manager, {
-        orderId: order.id, actorUserId: actor.id, assignedEmployeeId: employee.id, actorName: actor.name,
-        department: order.currentDepartmentCode, activityType: 'task_assigned', message: 'कर्मचारीलाई काम तोकियो।',
-        fromStatus: previousStatus, toStatus: order.status,
+        orderId: order.id,
+        actorUserId: actor.id,
+        assignedEmployeeId: employee?.id,
+        actorName: actor.name,
+        department: order.currentDepartmentCode,
+        activityType: 'task_assigned',
+        message: `काम तोकियो: ${order.assignedToName || ''}`,
+        fromStatus: previousStatus,
+        toStatus: order.status,
       }));
     });
     return this.getOrderWithRelations(id);
@@ -825,27 +903,56 @@ export class PrintOpsService {
         throw new Error('सम्पन्न भइसकेको अर्डरमा थप डिस्प्याच सिर्जना गर्न मिल्दैन');
       }
 
-      // Fetch company_info configuration
+      // Resolve selected CompanyEntity (or default company) for independent Chalani numbering
+      const companyRepo = manager.getRepository(CompanyEntity);
+      let selectedCompany: CompanyEntity | null = null;
+      if (payload.companyId && isValidUuid(payload.companyId)) {
+        selectedCompany = await companyRepo.findOne({ where: { id: payload.companyId } });
+      }
+      if (!selectedCompany) {
+        selectedCompany = await companyRepo.findOne({ where: { isDefault: true, isActive: true } })
+          || await companyRepo.findOne({ where: { isActive: true }, order: { createdAt: 'ASC' } });
+      }
+
+      // Fetch company_info configuration as fallback
       const companyInfoRows = await manager.getRepository(CompanyInfoEntity).find();
       const companyInfo: Record<string, string> = {};
       for (const row of companyInfoRows) {
         companyInfo[row.key] = row.value ?? '';
       }
 
-      const dispatchPrefix = companyInfo.dispatch_prefix ?? 'DB-२०८१-';
-      const dispatchSuffix = companyInfo.dispatch_suffix ?? '';
-      const padLength = Math.max(1, parseInt(companyInfo.dispatch_sn_pad || '3', 10) || 3);
+      const dispatchPrefix = selectedCompany ? (selectedCompany.dispatchPrefix ?? 'DB-२०८१-') : (companyInfo.dispatch_prefix ?? 'DB-२०८१-');
+      const dispatchSuffix = selectedCompany ? (selectedCompany.dispatchSuffix ?? '') : (companyInfo.dispatch_suffix ?? '');
+      const padLength = selectedCompany
+        ? Math.max(1, Number(selectedCompany.dispatchSnPad) || 3)
+        : Math.max(1, parseInt(companyInfo.dispatch_sn_pad || '3', 10) || 3);
 
-      // Atomic sequential dispatch number generation formatted as: {XX {SN} XX}
+      // Atomic sequential dispatch number generation per company
       const toNepaliDigits = (num: number | string) =>
         String(num).replace(/[0-9]/g, (d) => ['०', '१', '२', '३', '४', '५', '६', '७', '८', '९'][parseInt(d, 10)]);
 
       let dispatchNumber = payload.dispatchNumber?.trim();
+      let chalaniSeq: number | null = null;
       if (!dispatchNumber) {
-        const seqResult = await manager.query("SELECT nextval('dispatch_order_number_seq') AS val;");
-        const seqVal = seqResult[0]?.val || Date.now();
-        const padded = toNepaliDigits(String(seqVal).padStart(padLength, '0'));
-        dispatchNumber = `${dispatchPrefix}${padded}${dispatchSuffix}`;
+        if (selectedCompany) {
+          const seqResult = await manager.query(
+            `INSERT INTO "company_chalani_sequences" ("company_id", "last_number", "updated_at")
+             VALUES ($1, 1, NOW())
+             ON CONFLICT ("company_id")
+             DO UPDATE SET "last_number" = "company_chalani_sequences"."last_number" + 1, "updated_at" = NOW()
+             RETURNING "last_number";`,
+            [selectedCompany.id]
+          );
+          chalaniSeq = Number(seqResult[0]?.last_number) || 1;
+          const padded = toNepaliDigits(String(chalaniSeq).padStart(padLength, '0'));
+          dispatchNumber = `${dispatchPrefix}${padded}${dispatchSuffix}`;
+        } else {
+          const seqResult = await manager.query("SELECT nextval('dispatch_order_number_seq') AS val;");
+          const seqVal = Number(seqResult[0]?.val) || Date.now();
+          chalaniSeq = seqVal;
+          const padded = toNepaliDigits(String(seqVal).padStart(padLength, '0'));
+          dispatchNumber = `${dispatchPrefix}${padded}${dispatchSuffix}`;
+        }
       } else {
         dispatchNumber = toNepaliDigits(dispatchNumber);
       }
@@ -864,17 +971,19 @@ export class PrintOpsService {
       const dispatch = dispatchRepo.create({
         ...payload,
         orderId: order.id,
+        companyId: selectedCompany?.id || payload.companyId || null,
+        chalaniSeq,
         dispatchNumber,
         dispatchDate,
         createdByUserId,
         createdByName: payload.createdByName || actor.name || 'प्रशासक',
         totalQuantity,
         status: payload.status || 'issued',
-        fromName: payload.fromName || companyInfo.company_name || 'प्रिन्टफ्लो डिजिटल प्रेस',
-        fromPan: payload.fromPan || companyInfo.pan || companyInfo.vat || '६००००००००',
-        fromAddress: payload.fromAddress || companyInfo.address || 'काठमाडौं, नेपाल',
-        fromDispatchFrom: payload.fromDispatchFrom || companyInfo.dispatch_from || 'मुख्य शाखा',
-        authorizedSignatureName: payload.authorizedSignatureName || companyInfo.authorized_signatory_name || actor.name || 'अधिकारिक प्रतिनिधि',
+        fromName: payload.fromName || selectedCompany?.name || companyInfo.company_name || 'प्रिन्टफ्लो डिजिटल प्रेस',
+        fromPan: payload.fromPan || selectedCompany?.pan || selectedCompany?.vat || companyInfo.pan || companyInfo.vat || '६००००००००',
+        fromAddress: payload.fromAddress || selectedCompany?.address || companyInfo.address || 'काठमाडौं, नेपाल',
+        fromDispatchFrom: payload.fromDispatchFrom || selectedCompany?.dispatchFrom || companyInfo.dispatch_from || 'मुख्य शाखा',
+        authorizedSignatureName: payload.authorizedSignatureName || selectedCompany?.authorizedSignatoryName || companyInfo.authorized_signatory_name || actor.name || 'अधिकारिक प्रतिनिधि',
         toName: payload.toName || order.customerName || 'ग्राहक',
         toPan: payload.toPan || '',
         toAddress: payload.toAddress || '',

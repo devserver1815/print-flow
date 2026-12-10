@@ -9,6 +9,12 @@ export class ProductionMachineEntity extends BaseEntity {
   @Column({ type: 'varchar', length: 64, nullable: true })
   model?: string;
 
+  @Column({ type: 'varchar', length: 160, name: 'owner_name', nullable: true })
+  ownerName?: string | null;
+
+  @Column({ type: 'uuid', name: 'owner_id', nullable: true })
+  ownerId?: string | null;
+
   @Column({ type: 'boolean', name: 'is_active', default: true })
   isActive: boolean;
 }

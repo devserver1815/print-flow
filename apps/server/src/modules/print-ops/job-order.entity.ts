@@ -4,6 +4,7 @@ import { OrderTypeEntity } from '../settings/order-type.entity';
 import { WorkflowTemplateEntity } from '../settings/workflow-template.entity';
 import { CustomerEntity } from '../settings/customer.entity';
 import { EmployeeEntity } from '../payroll/employee.entity';
+import { CompanyEntity } from '../settings/company.entity';
 
 // Dynamic workflows may use any department display name as the current stage.
 export type JobOrderStage = string;
@@ -98,6 +99,17 @@ export class JobOrderEntity extends BaseEntity {
   @ManyToOne(() => EmployeeEntity, { nullable: true, onDelete: 'SET NULL' })
   @JoinColumn({ name: 'assigned_to_employee_id' })
   assignedToEmployee?: EmployeeEntity;
+
+  @Column({ type: 'varchar', length: 160, name: 'assigned_to_name', nullable: true })
+  assignedToName?: string | null;
+
+  @Index()
+  @Column({ type: 'uuid', name: 'company_id', nullable: true })
+  companyId?: string | null;
+
+  @ManyToOne(() => CompanyEntity, { nullable: true, onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'company_id' })
+  company?: CompanyEntity | null;
 
   @Column({ type: 'jsonb', name: 'custom_workflow_stages', nullable: true })
   customWorkflowStages?: Array<{

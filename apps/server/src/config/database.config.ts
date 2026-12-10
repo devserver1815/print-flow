@@ -21,6 +21,11 @@ import { DraftedListEntity } from '../modules/print-ops/drafted-list.entity';
 import { OrderEditLogEntity } from '../modules/print-ops/order-edit-log.entity';
 import { DispatchOrderEntity } from '../modules/print-ops/dispatch-order.entity';
 import { CompanyInfoEntity } from '../modules/settings/company-info.entity';
+import {
+  CompanyEntity,
+  CompanyMetadataEntity,
+  CompanyChalaniSequenceEntity,
+} from '../modules/settings/company.entity';
 
 export const dataSourceOptions: DataSourceOptions = {
   type: 'postgres',
@@ -55,6 +60,9 @@ export const dataSourceOptions: DataSourceOptions = {
     DraftedListEntity,
     DispatchOrderEntity,
     CompanyInfoEntity,
+    CompanyEntity,
+    CompanyMetadataEntity,
+    CompanyChalaniSequenceEntity,
     // TimecardEntity  — removed (table dropped by migration 1725720000000)
     // SalaryPayoutEntity — removed (table dropped by migration 1725720000000)
   ],

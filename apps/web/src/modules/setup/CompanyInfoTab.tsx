@@ -12,36 +12,35 @@ import {
   Truck,
   Sparkles,
   Info,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
-import { api } from '../../services/api';
+import { api, Company } from '../../services/api';
 import { Card } from '../../components/Card';
 import { Button } from '../../components/Button';
 import { toNepaliDigits } from '../../locales/i18n';
-
-// Core well-known keys with structured labels and inputs
-const CORE_KEYS = [
-  'company_name',
-  'company_name_en',
-  'address',
-  'dispatch_from',
-  'pan',
-  'vat',
-  'phone',
-  'email',
-  'website',
-  'authorized_signatory_name',
-  'dispatch_prefix',
-  'dispatch_suffix',
-  'dispatch_sn_pad',
-  'dispatch_terms',
-];
 
 export const CompanyInfoTab: React.FC<{ isAdmin: boolean }> = ({ isAdmin }) => {
   const queryClient = useQueryClient();
   const [saveSuccess, setSaveSuccess] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Form state
+  // Selected company for Card 1 & Card 2
+  const [selectedCompanyId, setSelectedCompanyId] = useState<string>('');
+  const [isAddingCompany, setIsAddingCompany] = useState(false);
+  const [newCompanyName, setNewCompanyName] = useState('');
+  const [newCompanyPan, setNewCompanyPan] = useState('');
+  const [newCompanyAddress, setNewCompanyAddress] = useState('');
+  const [newCompanyPrefix, setNewCompanyPrefix] = useState('DB-२०८१-');
+
+  // Collapsible Metadata Card & per-company expand state
+  const [isMetadataCardOpen, setIsMetadataCardOpen] = useState(true);
+  const [expandedCompanies, setExpandedCompanies] = useState<Record<string, boolean>>({});
+  const [companyCustomEntries, setCompanyCustomEntries] = useState<
+    Record<string, Array<{ key: string; value: string }>>
+  >({});
+
+  // Form state for selected company
   const [formData, setFormData] = useState<Record<string, string>>({
     company_name: '',
     company_name_en: '',
@@ -59,62 +58,100 @@ export const CompanyInfoTab: React.FC<{ isAdmin: boolean }> = ({ isAdmin }) => {
     dispatch_terms: '',
   });
 
-  // Custom key-value pairs
-  const [customEntries, setCustomEntries] = useState<Array<{ key: string; value: string }>>([]);
-
-  // Fetch company info from server
-  const { data: serverInfo, isLoading } = useQuery({
-    queryKey: ['company-info'],
-    queryFn: api.getCompanyInfo,
+  // Fetch all companies
+  const { data: companies = [], isLoading } = useQuery({
+    queryKey: ['companies'],
+    queryFn: api.getCompanies,
   });
 
-  // Fetch next dispatch preview
+  // Fetch next dispatch preview for selected company
   const { data: dispatchPreview, refetch: refetchPreview } = useQuery({
-    queryKey: ['dispatch-number-preview'],
-    queryFn: api.getDispatchNumberPreview,
+    queryKey: ['dispatch-number-preview', selectedCompanyId || 'default'],
+    queryFn: () => api.getDispatchNumberPreview(selectedCompanyId || undefined),
   });
 
-  // Populate local form when data arrives
+  // Initialize selected company & per-company metadata entries
   useEffect(() => {
-    if (serverInfo) {
-      setFormData((prev) => ({
-        ...prev,
-        company_name: serverInfo.company_name || 'प्रिन्टफ्लो डिजिटल प्रेस',
-        company_name_en: serverInfo.company_name_en || 'PrintFlow Digital Press',
-        address: serverInfo.address || 'काठमाडौं, नेपाल',
-        dispatch_from: serverInfo.dispatch_from || 'मुख्य शाखा, काठमाडौं',
-        pan: serverInfo.pan || '६००००००००',
-        vat: serverInfo.vat || '६००००००००',
-        phone: serverInfo.phone || '०१-४४०००००, ९८००००००००',
-        email: serverInfo.email || 'info@printflow.com',
-        website: serverInfo.website || 'www.printflow.com',
-        authorized_signatory_name: serverInfo.authorized_signatory_name || 'अधिकारिक प्रतिनिधि',
-        dispatch_prefix: serverInfo.dispatch_prefix ?? 'DB-२०८१-',
-        dispatch_suffix: serverInfo.dispatch_suffix ?? '',
-        dispatch_sn_pad: serverInfo.dispatch_sn_pad || '3',
-        dispatch_terms:
-          serverInfo.dispatch_terms ||
-          'यो कागजात प्रिन्टफ्लो कम्प्युटर प्रणालीबाट उत्पन्न गरिएको आधिकारीक डिस्प्याच चलानी बिल हो।',
-      }));
+    if (companies.length > 0) {
+      const selected = companies.some((c) => c.id === selectedCompanyId)
+        ? selectedCompanyId
+        : (companies.find((c) => c.isDefault) || companies[0]).id;
+      setSelectedCompanyId(selected);
 
-      // Find any additional custom keys not in CORE_KEYS
-      const customs: Array<{ key: string; value: string }> = [];
-      for (const [k, v] of Object.entries(serverInfo)) {
-        if (!CORE_KEYS.includes(k)) {
-          customs.push({ key: k, value: v });
-        }
+      const nextEntries: Record<string, Array<{ key: string; value: string }>> = {};
+      for (const comp of companies) {
+        const meta = comp.metadata || {};
+        nextEntries[comp.id] = Object.entries(meta).map(([key, value]) => ({
+          key,
+          value: String(value ?? ''),
+        }));
       }
-      setCustomEntries(customs);
+      setCompanyCustomEntries(nextEntries);
+      setExpandedCompanies({ [selected]: true });
     }
-  }, [serverInfo]);
+  }, [companies]);
 
-  const [savingSection, setSavingSection] = useState<'company' | 'dispatch' | 'custom' | null>(null);
+  const activeCompany: Company | undefined = companies.find((c) => c.id === selectedCompanyId) || companies[0];
 
-  // Mutation to save company info
-  const saveMutation = useMutation({
-    mutationFn: (data: Record<string, string>) => api.updateCompanyInfo(data),
-    onSuccess: (updated) => {
-      queryClient.setQueryData(['company-info'], updated);
+  // Populate Card 1 & Card 2 when activeCompany changes
+  useEffect(() => {
+    if (activeCompany) {
+      setFormData({
+        company_name: activeCompany.name || '',
+        company_name_en: activeCompany.nameEn || '',
+        address: activeCompany.address || '',
+        dispatch_from: activeCompany.dispatchFrom || '',
+        pan: activeCompany.pan || '',
+        vat: activeCompany.vat || '',
+        phone: activeCompany.phone || '',
+        email: activeCompany.email || '',
+        website: activeCompany.website || '',
+        authorized_signatory_name: activeCompany.authorizedSignatoryName || 'अधिकारिक प्रतिनिधि',
+        dispatch_prefix: activeCompany.dispatchPrefix ?? 'DB-२०८१-',
+        dispatch_suffix: activeCompany.dispatchSuffix ?? '',
+        dispatch_sn_pad: String(activeCompany.dispatchSnPad || 3),
+        dispatch_terms:
+          activeCompany.dispatchTerms ||
+          'यो कागजात प्रिन्टफ्लो कम्प्युटर प्रणालीबाट उत्पन्न गरिएको आधिकारीक डिस्प्याच चलानी बिल हो।',
+      });
+    }
+  }, [activeCompany]);
+
+  const [savingSection, setSavingSection] = useState<'company' | 'dispatch' | string | null>(null);
+
+  const createCompanyMutation = useMutation({
+    mutationFn: () =>
+      api.createCompany({
+        name: newCompanyName.trim(),
+        pan: newCompanyPan.trim(),
+        address: newCompanyAddress.trim(),
+        dispatchPrefix: newCompanyPrefix,
+        dispatchSnPad: 3,
+      }),
+    onSuccess: (created) => {
+      queryClient.invalidateQueries({ queryKey: ['companies'] });
+      queryClient.invalidateQueries({ queryKey: ['dispatch-number-preview'] });
+      setSelectedCompanyId(created.id);
+      setExpandedCompanies((prev) => ({ ...prev, [created.id]: true }));
+      setIsAddingCompany(false);
+      setNewCompanyName('');
+      setNewCompanyPan('');
+      setNewCompanyAddress('');
+      setNewCompanyPrefix('DB-२०८१-');
+      setSaveSuccess(`नयाँ कम्पनी "${created.name}" थपियो (चलानी नं. १ बाट सुरु हुनेछ)।`);
+      setTimeout(() => setSaveSuccess(null), 4000);
+    },
+    onError: (err: any) => {
+      setErrorMsg(err.message || 'कम्पनी थप्न सकिएन।');
+      setTimeout(() => setErrorMsg(null), 5000);
+    },
+  });
+
+  const updateCompanyMutation = useMutation({
+    mutationFn: ({ id, payload }: { id: string; payload: Partial<Company> & { metadata?: Record<string, string> } }) =>
+      api.updateCompany(id, payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['companies'] });
       queryClient.invalidateQueries({ queryKey: ['company-info'] });
       queryClient.invalidateQueries({ queryKey: ['dispatch-number-preview'] });
       refetchPreview();
@@ -123,9 +160,7 @@ export const CompanyInfoTab: React.FC<{ isAdmin: boolean }> = ({ isAdmin }) => {
           ? 'कम्पनीको आधारभूत विवरण सफलतापूर्वक सुरक्षित गरियो।'
           : savingSection === 'dispatch'
           ? 'डिस्प्याच चलानी नम्बर ढाँचा तथा कन्स्ट्यान्ट सफलतापूर्वक सुरक्षित गरियो।'
-          : savingSection === 'custom'
-          ? 'थप मेटाडाटा सूची सफलतापूर्वक सुरक्षित गरियो।'
-          : 'विवरण सफलतापूर्वक सुरक्षित गरियो।';
+          : 'कम्पनी मेटाडाटा सफलतापूर्वक सुरक्षित गरियो।';
       setSaveSuccess(msg);
       setSavingSection(null);
       setTimeout(() => setSaveSuccess(null), 4000);
@@ -141,81 +176,97 @@ export const CompanyInfoTab: React.FC<{ isAdmin: boolean }> = ({ isAdmin }) => {
     setFormData((prev) => ({ ...prev, [field]: value }));
   };
 
-  const handleCustomChange = (index: number, field: 'key' | 'value', value: string) => {
-    setCustomEntries((prev) => {
-      const next = [...prev];
-      next[index] = { ...next[index], [field]: value };
-      return next;
+  const handleCustomChange = (companyId: string, index: number, field: 'key' | 'value', value: string) => {
+    setCompanyCustomEntries((prev) => {
+      const list = [...(prev[companyId] || [])];
+      list[index] = { ...list[index], [field]: value };
+      return { ...prev, [companyId]: list };
     });
   };
 
-  const handleAddCustom = () => {
-    setCustomEntries((prev) => [...prev, { key: '', value: '' }]);
+  const handleAddCustom = (companyId: string) => {
+    setCompanyCustomEntries((prev) => ({
+      ...prev,
+      [companyId]: [...(prev[companyId] || []), { key: '', value: '' }],
+    }));
+    setExpandedCompanies((prev) => ({ ...prev, [companyId]: true }));
   };
 
-  const handleRemoveCustom = (index: number) => {
-    setCustomEntries((prev) => prev.filter((_, i) => i !== index));
+  const handleRemoveCustom = (companyId: string, index: number) => {
+    setCompanyCustomEntries((prev) => ({
+      ...prev,
+      [companyId]: (prev[companyId] || []).filter((_, i) => i !== index),
+    }));
   };
 
   const handleSaveCompany = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    if (!isAdmin) return;
+    if (!isAdmin || !activeCompany) return;
     if (!formData.company_name?.trim()) {
       setErrorMsg('कम्पनी / छापाखानाको नाम अनिवार्य छ।');
       setTimeout(() => setErrorMsg(null), 4000);
       return;
     }
     setSavingSection('company');
-    saveMutation.mutate({
-      company_name: formData.company_name,
-      company_name_en: formData.company_name_en,
-      pan: formData.pan,
-      vat: formData.vat,
-      address: formData.address,
-      dispatch_from: formData.dispatch_from,
-      phone: formData.phone,
-      email: formData.email,
-      website: formData.website,
-      authorized_signatory_name: formData.authorized_signatory_name,
+    updateCompanyMutation.mutate({
+      id: activeCompany.id,
+      payload: {
+        name: formData.company_name,
+        nameEn: formData.company_name_en,
+        pan: formData.pan,
+        vat: formData.vat,
+        address: formData.address,
+        dispatchFrom: formData.dispatch_from,
+        phone: formData.phone,
+        email: formData.email,
+        website: formData.website,
+        authorizedSignatoryName: formData.authorized_signatory_name,
+      },
     });
   };
 
   const handleSaveDispatch = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    if (!isAdmin) return;
+    if (!isAdmin || !activeCompany) return;
     if (!formData.dispatch_prefix?.trim()) {
       setErrorMsg('चलानी नम्बरको Prefix (अघिल्लो भाग) अनिवार्य छ।');
       setTimeout(() => setErrorMsg(null), 4000);
       return;
     }
     setSavingSection('dispatch');
-    saveMutation.mutate({
-      dispatch_prefix: formData.dispatch_prefix,
-      dispatch_suffix: formData.dispatch_suffix,
-      dispatch_sn_pad: formData.dispatch_sn_pad,
-      dispatch_terms: formData.dispatch_terms,
+    updateCompanyMutation.mutate({
+      id: activeCompany.id,
+      payload: {
+        dispatchPrefix: formData.dispatch_prefix,
+        dispatchSuffix: formData.dispatch_suffix,
+        dispatchSnPad: Math.max(1, parseInt(formData.dispatch_sn_pad || '3', 10) || 3),
+        dispatchTerms: formData.dispatch_terms,
+      },
     });
   };
 
-  const handleSaveCustom = (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
+  const handleSaveCompanyMetadata = (companyId: string) => {
     if (!isAdmin) return;
-    setSavingSection('custom');
+    setSavingSection(`meta-${companyId}`);
+    const entries = companyCustomEntries[companyId] || [];
     const payload: Record<string, string> = {};
-    for (const item of customEntries) {
+    for (const item of entries) {
       const cleanK = item.key.trim();
       if (cleanK) {
         payload[cleanK] = item.value;
       }
     }
-    saveMutation.mutate(payload);
+    updateCompanyMutation.mutate({
+      id: companyId,
+      payload: { metadata: payload },
+    });
   };
 
   // Compute live preview of dispatch number format: {XX {SN} XX}
   const prefix = formData.dispatch_prefix || '';
   const suffix = formData.dispatch_suffix || '';
   const padLength = Math.max(1, parseInt(formData.dispatch_sn_pad || '3', 10) || 3);
-  const sampleSn = toNepaliDigits((dispatchPreview?.sn || 1).toString().padStart(padLength, '0'));
+  const sampleSn = toNepaliDigits((dispatchPreview?.sn || activeCompany?.nextChalaniNumber || 1).toString().padStart(padLength, '0'));
   const liveDispatchFormat = `${prefix}${sampleSn}${suffix}`;
 
   if (isLoading) {
@@ -241,43 +292,134 @@ export const CompanyInfoTab: React.FC<{ isAdmin: boolean }> = ({ isAdmin }) => {
         </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      {/* Multi-Company Selector & Add Bar */}
+      <div className="flex justify-end">
+        {isAdmin && (
+          <Button
+            type="button"
+            size="sm"
+            variant="primary"
+            icon={<Plus size={14} />}
+            onClick={() => setIsAddingCompany((prev) => !prev)}
+            className="bg-stone-900 hover:bg-stone-800 text-white font-bold"
+          >
+            नयाँ कम्पनी थप्नुहोस्
+          </Button>
+        )}
+      </div>
+
+      {/* Inline Add Company Panel */}
+      {isAddingCompany && isAdmin && (
+        <div className="bg-amber-50/60 border border-amber-300 p-4 space-y-3">
+          <h4 className="text-xs font-black text-stone-900">नयाँ कम्पनी दर्ता (प्रत्येक कम्पनीको चलानी नं. १ बाट सुरु हुन्छ)</h4>
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs">
+            <input
+              type="text"
+              value={newCompanyName}
+              onChange={(e) => setNewCompanyName(e.target.value)}
+              placeholder="कम्पनीको नाम * (उदा. ABC प्रिन्टर्स)"
+              className="border border-stone-300 bg-white px-3 py-2 font-semibold"
+            />
+            <input
+              type="text"
+              value={newCompanyPan}
+              onChange={(e) => setNewCompanyPan(e.target.value)}
+              placeholder="PAN नं. (ऐच्छिक)"
+              className="border border-stone-300 bg-white px-3 py-2 font-mono"
+            />
+            <input
+              type="text"
+              value={newCompanyAddress}
+              onChange={(e) => setNewCompanyAddress(e.target.value)}
+              placeholder="ठेगाना (ऐच्छिक)"
+              className="border border-stone-300 bg-white px-3 py-2"
+            />
+            <input
+              type="text"
+              value={newCompanyPrefix}
+              onChange={(e) => setNewCompanyPrefix(e.target.value)}
+              placeholder="चलानी Prefix (उदा. ABC-)"
+              className="border border-stone-300 bg-white px-3 py-2 font-mono"
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button type="button" size="sm" variant="outline" onClick={() => setIsAddingCompany(false)}>
+              रद्द गर्नुहोस्
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="primary"
+              disabled={!newCompanyName.trim() || createCompanyMutation.isPending}
+              onClick={() => createCompanyMutation.mutate()}
+            >
+              {createCompanyMutation.isPending ? 'थपिँदैछ...' : 'कम्पनी सुरक्षित गर्नुहोस्'}
+            </Button>
+          </div>
+        </div>
+      )}
+
+      <div className="space-y-3">
+        {companies.map((comp) => {
+          const isExpanded = Boolean(expandedCompanies[comp.id]);
+          return (
+            <div key={comp.id} className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+              <button
+                type="button"
+                aria-expanded={isExpanded}
+                onClick={() => {
+                  const nextExpanded = !isExpanded;
+                  setSelectedCompanyId(nextExpanded ? comp.id : '');
+                  setExpandedCompanies(nextExpanded ? { [comp.id]: true } : {});
+                }}
+                className={`flex w-full items-center gap-4 px-4 py-4 text-left transition-colors sm:px-5 ${isExpanded ? 'border-b border-blue-200 bg-blue-50/80' : 'hover:bg-slate-50'}`}
+              >
+                <Building2 size={22} className="shrink-0 text-slate-800" />
+                <span className="min-w-0 flex-1 truncate text-sm font-bold text-slate-900 sm:text-base">{comp.name}</span>
+                {comp.pan && <span className="hidden border-l border-slate-300 pl-4 text-sm text-slate-600 sm:inline">PAN: {comp.pan}</span>}
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-900">
+                  {isExpanded ? <ChevronUp size={20} /> : <ChevronDown size={20} />}
+                </span>
+              </button>
+              {isExpanded && activeCompany?.id === comp.id && (
+      <div className="space-y-4">
         {/* ============================================================= */}
         {/* CARD 1: Company Profile (कम्पनी आधारभूत विवरण)               */}
         {/* ============================================================= */}
         <Card
           title="कम्पनीको आधारभूत विवरण"
-          subtitle="चलानी बिल र कागजातहरूमा छापिने संस्थागत जानकारी"
-          className="p-5"
+          subtitle={activeCompany ? `${activeCompany.name} — चलानी बिल र कागजातहरूमा छापिने संस्थागत जानकारी` : 'संस्थागत जानकारी'}
+          className="p-5 rounded-xl border-slate-200 shadow-sm"
         >
-          <div className="space-y-4 text-xs">
-            <div>
-              <label className="block font-bold text-stone-700 mb-1">
-                कम्पनी / छापाखानाको नाम (नेपाली) *
-              </label>
-              <input
-                type="text"
-                disabled={!isAdmin}
-                value={formData.company_name}
-                onChange={(e) => handleFieldChange('company_name', e.target.value)}
-                placeholder="प्रिन्टफ्लो डिजिटल प्रेस"
-                className="w-full border border-stone-300 px-3 py-2 text-xs font-semibold focus:outline-none focus:border-stone-900 disabled:bg-stone-100"
-                required
-              />
-            </div>
+          <form onSubmit={handleSaveCompany} className="space-y-4 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block font-bold text-stone-700 mb-1 flex items-center gap-1">
+                  <Building2 size={13} className="text-stone-500" />
+                  <span>कम्पनी / फर्मको नाम (नेपाली) *</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  disabled={!isAdmin}
+                  value={formData.company_name}
+                  onChange={(e) => handleFieldChange('company_name', e.target.value)}
+                  className="w-full border border-stone-300 px-3 py-2 text-xs focus:outline-none focus:border-stone-900 disabled:bg-stone-100"
+                />
+              </div>
 
-            <div>
-              <label className="block font-bold text-stone-700 mb-1">
-                कम्पनीको नाम (अंग्रेजी / सबटाइटल)
-              </label>
-              <input
-                type="text"
-                disabled={!isAdmin}
-                value={formData.company_name_en}
-                onChange={(e) => handleFieldChange('company_name_en', e.target.value)}
-                placeholder="PrintFlow Digital Press"
-                className="w-full border border-stone-300 px-3 py-2 text-xs font-medium focus:outline-none focus:border-stone-900 disabled:bg-stone-100"
-              />
+              <div>
+                <label className="block font-bold text-stone-700 mb-1">
+                  कम्पनीको नाम (English)
+                </label>
+                <input
+                  type="text"
+                  disabled={!isAdmin}
+                  value={formData.company_name_en}
+                  onChange={(e) => handleFieldChange('company_name_en', e.target.value)}
+                  className="w-full border border-stone-300 px-3 py-2 text-xs focus:outline-none focus:border-stone-900 disabled:bg-stone-100"
+                />
+              </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -290,175 +432,147 @@ export const CompanyInfoTab: React.FC<{ isAdmin: boolean }> = ({ isAdmin }) => {
                   disabled={!isAdmin}
                   value={formData.pan}
                   onChange={(e) => handleFieldChange('pan', e.target.value)}
-                  placeholder="६००००००००"
-                  className="w-full font-mono border border-stone-300 px-3 py-2 text-xs font-semibold focus:outline-none focus:border-stone-900 disabled:bg-stone-100"
+                  className="w-full font-mono border border-stone-300 px-3 py-2 text-xs focus:outline-none focus:border-stone-900 disabled:bg-stone-100"
                 />
               </div>
 
               <div>
                 <label className="block font-bold text-stone-700 mb-1">
-                  मूल्य अभिवृद्धि कर नं. (VAT)
+                  मूल्य अभिबृद्धि कर (VAT No.)
                 </label>
                 <input
                   type="text"
                   disabled={!isAdmin}
                   value={formData.vat}
                   onChange={(e) => handleFieldChange('vat', e.target.value)}
-                  placeholder="६००००००००"
-                  className="w-full font-mono border border-stone-300 px-3 py-2 text-xs font-semibold focus:outline-none focus:border-stone-900 disabled:bg-stone-100"
+                  className="w-full font-mono border border-stone-300 px-3 py-2 text-xs focus:outline-none focus:border-stone-900 disabled:bg-stone-100"
                 />
               </div>
-            </div>
-
-            <div>
-              <label className="block font-bold text-stone-700 mb-1">
-                मुख्य ठेगाना (Head Office / Address)
-              </label>
-              <input
-                type="text"
-                disabled={!isAdmin}
-                value={formData.address}
-                onChange={(e) => handleFieldChange('address', e.target.value)}
-                placeholder="काठमाडौं, नेपाल"
-                className="w-full border border-stone-300 px-3 py-2 text-xs focus:outline-none focus:border-stone-900 disabled:bg-stone-100"
-              />
-            </div>
-
-            <div>
-              <label className="block font-bold text-stone-700 mb-1">
-                चलानी प्रस्थान बिन्दु (Default Dispatch From)
-              </label>
-              <input
-                type="text"
-                disabled={!isAdmin}
-                value={formData.dispatch_from}
-                onChange={(e) => handleFieldChange('dispatch_from', e.target.value)}
-                placeholder="मुख्य शाखा, काठमाडौं"
-                className="w-full border border-stone-300 px-3 py-2 text-xs focus:outline-none focus:border-stone-900 disabled:bg-stone-100"
-              />
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block font-bold text-stone-700 mb-1">
-                  सम्पर्क फोन नं.
+                  ठेगाना (Address)
                 </label>
+                <input
+                  type="text"
+                  disabled={!isAdmin}
+                  value={formData.address}
+                  onChange={(e) => handleFieldChange('address', e.target.value)}
+                  className="w-full border border-stone-300 px-3 py-2 text-xs focus:outline-none focus:border-stone-900 disabled:bg-stone-100"
+                />
+              </div>
+
+              <div>
+                <label className="block font-bold text-stone-700 mb-1 flex items-center gap-1">
+                  <Truck size={13} className="text-stone-500" />
+                  <span>प्रस्थान बिन्दु (Dispatch From)</span>
+                </label>
+                <input
+                  type="text"
+                  disabled={!isAdmin}
+                  value={formData.dispatch_from}
+                  onChange={(e) => handleFieldChange('dispatch_from', e.target.value)}
+                  className="w-full border border-stone-300 px-3 py-2 text-xs focus:outline-none focus:border-stone-900 disabled:bg-stone-100"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block font-bold text-stone-700 mb-1">फोन / मोबाइल</label>
                 <input
                   type="text"
                   disabled={!isAdmin}
                   value={formData.phone}
                   onChange={(e) => handleFieldChange('phone', e.target.value)}
-                  placeholder="०१-४४०००००, ९८..."
                   className="w-full font-mono border border-stone-300 px-3 py-2 text-xs focus:outline-none focus:border-stone-900 disabled:bg-stone-100"
                 />
               </div>
-
               <div>
-                <label className="block font-bold text-stone-700 mb-1">
-                  ईमेल ठेगाना
-                </label>
+                <label className="block font-bold text-stone-700 mb-1">इमेल (Email)</label>
                 <input
                   type="email"
                   disabled={!isAdmin}
                   value={formData.email}
                   onChange={(e) => handleFieldChange('email', e.target.value)}
-                  placeholder="info@printflow.com"
-                  className="w-full font-mono border border-stone-300 px-3 py-2 text-xs focus:outline-none focus:border-stone-900 disabled:bg-stone-100"
+                  className="w-full border border-stone-300 px-3 py-2 text-xs focus:outline-none focus:border-stone-900 disabled:bg-stone-100"
                 />
               </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block font-bold text-stone-700 mb-1">
-                  वेबसाइट
-                </label>
+                <label className="block font-bold text-stone-700 mb-1">वेबसाइट</label>
                 <input
                   type="text"
                   disabled={!isAdmin}
                   value={formData.website}
                   onChange={(e) => handleFieldChange('website', e.target.value)}
-                  placeholder="www.printflow.com"
-                  className="w-full font-mono border border-stone-300 px-3 py-2 text-xs focus:outline-none focus:border-stone-900 disabled:bg-stone-100"
-                />
-              </div>
-
-              <div>
-                <label className="block font-bold text-stone-700 mb-1">
-                  आधिकारिक हस्ताक्षरकर्ता पद/नाम
-                </label>
-                <input
-                  type="text"
-                  disabled={!isAdmin}
-                  value={formData.authorized_signatory_name}
-                  onChange={(e) => handleFieldChange('authorized_signatory_name', e.target.value)}
-                  placeholder="अधिकारिक प्रतिनिधि"
-                  className="w-full border border-stone-300 px-3 py-2 text-xs font-semibold focus:outline-none focus:border-stone-900 disabled:bg-stone-100"
+                  className="w-full border border-stone-300 px-3 py-2 text-xs focus:outline-none focus:border-stone-900 disabled:bg-stone-100"
                 />
               </div>
             </div>
+
+            <div>
+              <label className="block font-bold text-stone-700 mb-1">
+                अधिकारिक हस्ताक्षरकर्ताको नाम (Default Signatory)
+              </label>
+              <input
+                type="text"
+                disabled={!isAdmin}
+                value={formData.authorized_signatory_name}
+                onChange={(e) => handleFieldChange('authorized_signatory_name', e.target.value)}
+                className="w-full border border-stone-300 px-3 py-2 text-xs focus:outline-none focus:border-stone-900 disabled:bg-stone-100"
+              />
+            </div>
+
             {isAdmin && (
               <div className="pt-3 border-t border-stone-100 flex justify-end">
                 <Button
-                  type="button"
+                  type="submit"
                   size="sm"
                   variant="primary"
                   disabled={savingSection === 'company'}
                   icon={savingSection === 'company' ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />}
-                  onClick={handleSaveCompany}
                   className="bg-stone-900 hover:bg-stone-800 text-white font-bold"
                 >
                   {savingSection === 'company' ? 'सुरक्षित गरिँदैछ...' : 'कम्पनी विवरण सुरक्षित गर्नुहोस्'}
                 </Button>
               </div>
             )}
-          </div>
+          </form>
         </Card>
 
-        {/* ============================================================= */}
-        {/* CARD 2: Dispatch Constants {XX {SN} XX}                       */}
-        {/* ============================================================= */}
-        <div className="space-y-6">
+        <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
+          {/* ============================================================= */}
+          {/* CARD 2: Dispatch Constants {XX {SN} XX}                       */}
+          {/* ============================================================= */}
           <Card
-            title="डिस्प्याच चलानी नम्बर ढाँचा तथा कन्स्ट्यान्ट"
-            subtitle="नयाँ चलानी जारी गर्दा स्वतः उत्पन्न हुने नम्बरको संरचना"
-            className="p-5"
+            title="डिस्प्याच चलानी नम्बर र कन्स्ट्यान्ट"
+            subtitle="कम्पनी अनुसार स्वतन्त्र चलानी नम्बर ढाँचा: {अघिल्लो भाग + क्रम संख्या + पछिल्लो भाग}"
+            className="p-5 rounded-xl border-slate-200 shadow-sm"
           >
             <div className="space-y-4 text-xs">
-              {/* Formula explanation box */}
-              <div className="bg-teal-50/70 border border-teal-200 p-3.5 space-y-1.5">
-                <div className="flex items-center gap-1.5 text-teal-900 font-bold text-xs">
-                  <Sparkles size={15} className="text-teal-700" />
-                  <span>चलानी नम्बर संरचना ढाँचा:</span>
-                  <span className="font-mono bg-teal-100 px-2 py-0.5 border border-teal-300 text-teal-950 font-bold">
-                    {`{XX {SN} XX}`}
+              <div className="bg-amber-50/70 border border-amber-300 p-3 flex items-center justify-between gap-3">
+                <div>
+                  <span className="text-[10px] font-bold text-amber-800 uppercase tracking-wider flex items-center gap-1">
+                    <Sparkles size={12} />
+                    आगामी स्वचालित चलानी नम्बर ({activeCompany?.name || ''})
                   </span>
-                </div>
-                <p className="text-[11px] text-teal-800 leading-relaxed">
-                  जहाँ पहिलो <strong>XX (Prefix)</strong> स्थिर अघिल्लो भाग हो, <strong>{'{SN}'}</strong> स्वचालित क्रमिक अङ्क हो, र दोस्रो <strong>XX (Suffix)</strong> स्थिर पछिल्लो भाग हो।
-                </p>
-              </div>
-
-              {/* Live Preview Bar */}
-              <div className="bg-stone-900 text-white p-3.5 rounded-none border border-stone-800">
-                <span className="text-[10px] text-stone-400 font-bold uppercase tracking-wider block mb-1">
-                  लाइभ नमूना पूर्वावलोकन (Live Number Preview):
-                </span>
-                <div className="flex items-center justify-between">
-                  <span className="font-mono text-base sm:text-lg font-black text-amber-300 tracking-wider">
+                  <div className="text-xl font-black font-mono text-stone-950 mt-0.5 tracking-wider">
                     {liveDispatchFormat}
-                  </span>
-                  <span className="text-[10px] bg-stone-800 text-stone-300 px-2 py-1 border border-stone-700 font-mono">
-                    SN: {sampleSn}
-                  </span>
+                  </div>
+                </div>
+                <div className="text-right text-[10px] text-amber-900">
+                  <div>स्वतन्त्र क्रम संख्या: <strong>#{toNepaliDigits(dispatchPreview?.sn || activeCompany?.nextChalaniNumber || 1)}</strong></div>
+                  <div className="text-stone-500 mt-0.5">प्रत्येक कम्पनीको १ बाट सुरु</div>
                 </div>
               </div>
 
-              {/* Prefix & Suffix Inputs */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-bold text-stone-700 mb-1">
-                    Prefix (अघिल्लो भाग - XX) *
+                  <label className="block font-bold text-stone-700 mb-1 flex items-center gap-1">
+                    <Hash size={13} className="text-stone-500" />
+                    <span>अघिल्लो भाग (Prefix) *</span>
                   </label>
                   <input
                     type="text"
@@ -467,34 +581,27 @@ export const CompanyInfoTab: React.FC<{ isAdmin: boolean }> = ({ isAdmin }) => {
                     onChange={(e) => handleFieldChange('dispatch_prefix', e.target.value)}
                     placeholder="DB-२०८१-"
                     className="w-full font-mono font-bold border border-stone-300 px-3 py-2 text-xs focus:outline-none focus:border-stone-900 disabled:bg-stone-100"
-                    required
                   />
-                  <span className="text-[10px] text-stone-400 mt-0.5 block">
-                    उदाहरण: <code className="text-stone-700">DB-२०८१-</code> वा <code className="text-stone-700">PF-DISP-</code>
-                  </span>
                 </div>
 
                 <div>
                   <label className="block font-bold text-stone-700 mb-1">
-                    Suffix (पछिल्लो भाग - XX)
+                    पछिल्लो भाग (Suffix)
                   </label>
                   <input
                     type="text"
                     disabled={!isAdmin}
                     value={formData.dispatch_suffix}
                     onChange={(e) => handleFieldChange('dispatch_suffix', e.target.value)}
-                    placeholder="खाली वा -KTM"
-                    className="w-full font-mono font-bold border border-stone-300 px-3 py-2 text-xs focus:outline-none focus:border-stone-900 disabled:bg-stone-100"
+                    placeholder="उदा. -NP (खाली राख्न मिल्छ)"
+                    className="w-full font-mono border border-stone-300 px-3 py-2 text-xs focus:outline-none focus:border-stone-900 disabled:bg-stone-100"
                   />
-                  <span className="text-[10px] text-stone-400 mt-0.5 block">
-                    उदाहरण: <code className="text-stone-700">-KTM</code> वा <code className="text-stone-700">/२०८१</code>
-                  </span>
                 </div>
               </div>
 
               <div>
                 <label className="block font-bold text-stone-700 mb-1">
-                  क्रमिक संख्या प्याडिङ (SN Min Digits Padding)
+                  क्रम संख्या अङ्क लम्बाइ (SN Padding Digits)
                 </label>
                 <div className="flex items-center gap-3">
                   <input
@@ -507,7 +614,7 @@ export const CompanyInfoTab: React.FC<{ isAdmin: boolean }> = ({ isAdmin }) => {
                     className="w-24 font-mono font-bold border border-stone-300 px-3 py-2 text-xs focus:outline-none focus:border-stone-900 disabled:bg-stone-100"
                   />
                   <span className="text-[11px] text-stone-500">
-                    अङ्क (जस्तै: 3 राख्दा ००१, ००२, ... ८०० बन्नेछ)
+                    अङ्क (जस्तै: 3 राख्दा ००१, ००२, ... बन्नेछ)
                   </span>
                 </div>
               </div>
@@ -545,83 +652,157 @@ export const CompanyInfoTab: React.FC<{ isAdmin: boolean }> = ({ isAdmin }) => {
           </Card>
 
           {/* ============================================================= */}
-          {/* CARD 3: Custom Key-Value Metadata                             */}
+          {/* CARD 3: Collapsible Multi-Company Metadata                    */}
           {/* ============================================================= */}
-          <Card
-            title="थप मेटाडाटा सूची (Key-Value)"
-            subtitle="database table: company_info (key, value)"
-            action={
-              isAdmin ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  icon={<Plus size={13} />}
-                  onClick={handleAddCustom}
-                >
-                  कुञ्जी थप्नुहोस्
-                </Button>
-              ) : undefined
-            }
-            className="p-5"
-          >
-            {customEntries.length === 0 ? (
-              <p className="text-xs text-stone-400 py-2 text-center">
-                हालसम्म कुनै अतिरिक्त मेटाडाटा थपिएको छैन। माथिको "कुञ्जी थप्नुहोस्" बटन प्रयोग गरी थप फिल्डहरू राख्न सक्नुहुन्छ।
-              </p>
-            ) : (
-              <div className="space-y-2">
-                {customEntries.map((item, index) => (
-                  <div key={index} className="flex items-center gap-2">
-                    <input
-                      type="text"
-                      disabled={!isAdmin}
-                      value={item.key}
-                      onChange={(e) => handleCustomChange(index, 'key', e.target.value)}
-                      placeholder="key (जस्तै: registration_no)"
-                      className="w-1/3 font-mono text-xs border border-stone-300 px-2 py-1.5 focus:outline-none focus:border-stone-900"
-                    />
-                    <input
-                      type="text"
-                      disabled={!isAdmin}
-                      value={item.value}
-                      onChange={(e) => handleCustomChange(index, 'value', e.target.value)}
-                      placeholder="value (मान)"
-                      className="flex-1 text-xs border border-stone-300 px-2 py-1.5 focus:outline-none focus:border-stone-900"
-                    />
-                    {isAdmin && (
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveCustom(index)}
-                        className="p-1.5 text-stone-400 hover:text-rose-600 transition-colors cursor-pointer"
-                        title="हटाउनुहोस्"
-                      >
-                        <Trash2 size={14} />
-                      </button>
-                    )}
-                  </div>
-                ))}
+          <div className="bg-white border border-stone-300 shadow-2xs">
+            <button
+              type="button"
+              onClick={() => setIsMetadataCardOpen((prev) => !prev)}
+              className="w-full px-5 py-4 flex items-center justify-between text-left hover:bg-stone-50 transition-colors cursor-pointer"
+            >
+              <div>
+                <h3 className="text-sm font-bold text-stone-900 flex items-center gap-2">
+                  <FileText size={15} className="text-stone-600" />
+                  <span>थप मेटाडाटा सूची (Company-wise Metadata)</span>
+                  <span className="text-[10px] font-mono bg-stone-100 border border-stone-300 px-1.5 py-0.5 text-stone-700">
+                    {toNepaliDigits(companies.length)} कम्पनी
+                  </span>
+                </h3>
+                <p className="text-[11px] text-stone-500 mt-0.5">
+                  प्रत्येक कम्पनीको स्वतन्त्र विवरण तथा मेटाडाटा हेर्न वा विस्तार गर्न क्लिक गर्नुहोस्
+                </p>
+              </div>
+              <span className="p-1 text-stone-500">
+                {isMetadataCardOpen ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
+              </span>
+            </button>
 
-                {isAdmin && customEntries.length > 0 && (
-                  <div className="pt-3 border-t border-stone-100 flex justify-end">
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="primary"
-                      disabled={savingSection === 'custom'}
-                      icon={savingSection === 'custom' ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />}
-                      onClick={handleSaveCustom}
-                      className="bg-stone-900 hover:bg-stone-800 text-white font-bold"
-                    >
-                      {savingSection === 'custom' ? 'सुरक्षित गरिँदैछ...' : 'मेटाडाटा सूची सुरक्षित गर्नुहोस्'}
-                    </Button>
-                  </div>
-                )}
+            {isMetadataCardOpen && (
+              <div className="px-5 pb-5 pt-2 border-t border-stone-200 space-y-3">
+                {companies.filter((company) => company.id === activeCompany?.id).map((comp) => {
+                  const isExpanded = Boolean(expandedCompanies[comp.id]);
+                  const entries = companyCustomEntries[comp.id] || [];
+                  const isSavingThis = savingSection === `meta-${comp.id}`;
+
+                  return (
+                    <div key={comp.id} className="border border-stone-200 bg-stone-50/50">
+                      <div className="flex items-center justify-between px-3 py-2.5 bg-stone-100/80">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedCompanies((prev) => ({ ...prev, [comp.id]: !prev[comp.id] }))
+                          }
+                          className="flex items-center gap-2 text-left flex-1 cursor-pointer"
+                        >
+                          {isExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                          <span className="text-xs font-bold text-stone-900">{comp.name}</span>
+                          {comp.pan && (
+                            <span className="text-[10px] font-mono text-stone-600 bg-white px-1.5 py-0.5 border border-stone-200">
+                              PAN: {comp.pan}
+                            </span>
+                          )}
+                          <span className="text-[10px] font-mono text-teal-800 bg-teal-50 px-1.5 py-0.5 border border-teal-200">
+                            चलानी: {toNepaliDigits(comp.nextChalaniNumber || 1)}
+                          </span>
+                        </button>
+
+                        {isAdmin && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            icon={<Plus size={12} />}
+                            onClick={() => handleAddCustom(comp.id)}
+                          >
+                            कुञ्जी थप्नुहोस्
+                          </Button>
+                        )}
+                      </div>
+
+                      {isExpanded && (
+                        <div className="p-3 space-y-2.5 bg-white border-t border-stone-200">
+                          <div className="grid grid-cols-2 gap-2 text-[11px] text-stone-600 bg-stone-50 p-2 border border-stone-100">
+                            <div>ठेगाना: <strong className="text-stone-900">{comp.address || '—'}</strong></div>
+                            <div>फोन: <strong className="text-stone-900 font-mono">{comp.phone || '—'}</strong></div>
+                            <div>Prefix: <strong className="text-stone-900 font-mono">{comp.dispatchPrefix}</strong></div>
+                            <div>पछिल्लो चलानी: <strong className="text-stone-900 font-mono">#{toNepaliDigits(comp.lastChalaniNumber || 0)}</strong></div>
+                          </div>
+
+                          {entries.length === 0 ? (
+                            <p className="text-[11px] text-stone-400 py-1 text-center">
+                              यस कम्पनीका लागि अतिरिक्त मेटाडाटा छैन।
+                            </p>
+                          ) : (
+                            <div className="space-y-2">
+                              {entries.map((item, index) => (
+                                <div key={index} className="flex items-center gap-2">
+                                  <input
+                                    type="text"
+                                    disabled={!isAdmin}
+                                    value={item.key}
+                                    onChange={(e) => handleCustomChange(comp.id, index, 'key', e.target.value)}
+                                    placeholder="key (जस्तै: registration_no)"
+                                    className="w-1/3 font-mono text-xs border border-stone-300 px-2 py-1.5 focus:outline-none focus:border-stone-900"
+                                  />
+                                  <input
+                                    type="text"
+                                    disabled={!isAdmin}
+                                    value={item.value}
+                                    onChange={(e) => handleCustomChange(comp.id, index, 'value', e.target.value)}
+                                    placeholder="value (मान)"
+                                    className="flex-1 text-xs border border-stone-300 px-2 py-1.5 focus:outline-none focus:border-stone-900"
+                                  />
+                                  {isAdmin && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleRemoveCustom(comp.id, index)}
+                                      className="p-1.5 text-stone-400 hover:text-rose-600 transition-colors cursor-pointer"
+                                      title="हटाउनुहोस्"
+                                    >
+                                      <Trash2 size={14} />
+                                    </button>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          )}
+
+                          {isAdmin && (
+                            <div className="pt-2 border-t border-stone-100 flex justify-end">
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="primary"
+                                disabled={isSavingThis}
+                                icon={isSavingThis ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />}
+                                onClick={() => handleSaveCompanyMetadata(comp.id)}
+                                className="bg-stone-900 hover:bg-stone-800 text-white font-bold"
+                              >
+                                {isSavingThis ? 'सुरक्षित गरिँदैछ...' : `${comp.name} मेटाडाटा सुरक्षित गर्नुहोस्`}
+                              </Button>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             )}
-          </Card>
+          </div>
         </div>
       </div>
+              )}
+            </div>
+          );
+        })}
+        {companies.length === 0 && (
+          <div className="rounded-xl border border-dashed border-slate-300 bg-white px-5 py-10 text-center text-sm text-slate-500">
+            कुनै कम्पनी भेटिएन। नयाँ कम्पनी थप्नुहोस्।
+          </div>
+        )}
+      </div>
+
     </div>
   );
 };

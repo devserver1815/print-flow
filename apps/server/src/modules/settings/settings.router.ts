@@ -90,4 +90,10 @@ router.get('/company-info', (req, res) => settingsController.getCompanyInfo(req,
 router.post('/company-info', requireRole(['admin']), (req, res) => settingsController.updateCompanyInfo(req, res));
 router.get('/company-info/dispatch-number-preview', (req, res) => settingsController.getNextDispatchNumberPreview(req, res));
 
+// Multi-Company Management
+router.get('/companies', (req, res) => settingsController.getCompanies(req, res));
+router.post('/companies', requireRole(['admin']), (req, res) => settingsController.createCompany(req, res));
+router.patch('/companies/:id', requireRole(['admin']), (req, res) => settingsController.updateCompany(req, res));
+router.delete('/companies/:id', requireRole(['admin']), (req, res) => settingsController.deleteCompany(req, res));
+
 export const settingsRouter = router;

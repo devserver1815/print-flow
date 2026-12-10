@@ -305,6 +305,8 @@ export const SetupPage: React.FC<{ section?: SetupTab; embedded?: boolean }> = (
     slug: '',
     uniqueIdentifier: '',
     model: '',
+    ownerName: '',
+    ownerId: '',
     orderby: 10,
   });
 
@@ -320,7 +322,8 @@ export const SetupPage: React.FC<{ section?: SetupTab; embedded?: boolean }> = (
       m.title.toLowerCase().includes(q) ||
       m.slug.toLowerCase().includes(q) ||
       m.uniqueIdentifier.toLowerCase().includes(q) ||
-      (m.detail?.model && m.detail.model.toLowerCase().includes(q))
+      (m.detail?.model && m.detail.model.toLowerCase().includes(q)) ||
+      (m.detail?.ownerName && m.detail.ownerName.toLowerCase().includes(q))
     );
   });
 
@@ -330,7 +333,7 @@ export const SetupPage: React.FC<{ section?: SetupTab; embedded?: boolean }> = (
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['parameters', 'machine'] });
       setIsMachineModalOpen(false);
-      setMachineForm({ title: '', slug: '', uniqueIdentifier: '', model: '', orderby: 10 });
+      setMachineForm({ title: '', slug: '', uniqueIdentifier: '', model: '', ownerName: '', ownerId: '', orderby: 10 });
     },
   });
 
@@ -367,7 +370,11 @@ export const SetupPage: React.FC<{ section?: SetupTab; embedded?: boolean }> = (
       slug,
       uniqueIdentifier,
       orderby: Number(machineForm.orderby || 10),
-      detail: { model: machineForm.model.trim() },
+      detail: {
+        model: machineForm.model.trim(),
+        ownerName: machineForm.ownerName.trim() || undefined,
+        ownerId: machineForm.ownerId || undefined,
+      },
       isActive: true,
     });
   };
@@ -1085,7 +1092,7 @@ export const SetupPage: React.FC<{ section?: SetupTab; embedded?: boolean }> = (
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-50 text-slate-500 uppercase text-[10px] tracking-wider font-semibold border-b border-slate-200">
                   <tr className="normal-case">
-                    <td colSpan={isAdmin ? 7 : 6} className="p-0 bg-white border-b border-slate-200">
+                    <td colSpan={isAdmin ? 8 : 7} className="p-0 bg-white border-b border-slate-200">
                       <TableToolbar
                         search={machineSearch}
                         setSearch={setMachineSearch}
@@ -1108,6 +1115,7 @@ export const SetupPage: React.FC<{ section?: SetupTab; embedded?: boolean }> = (
                     <th className="py-3 px-4">क्रम</th>
                     <th className="py-3 px-4">{t.setup.machines.title}</th>
                     <th className="py-3 px-4">मोडल / विवरण</th>
+                    <th className="py-3 px-4">मेसिन धनी</th>
                     <th className="py-3 px-4">युनिक कोड (ID)</th>
                     <th className="py-3 px-4">स्लग (Slug)</th>
                     <th className="py-3 px-4 text-center">{t.common.status}</th>
@@ -1130,6 +1138,9 @@ export const SetupPage: React.FC<{ section?: SetupTab; embedded?: boolean }> = (
                       </td>
                       <td className="py-3 px-4 text-slate-700 font-mono">
                         {m.detail?.model || '—'}
+                      </td>
+                      <td className="py-3 px-4 text-slate-800 font-semibold">
+                        {m.detail?.ownerName || '—'}
                       </td>
                       <td className="py-3 px-4">
                         <span className="inline-flex items-center gap-1 font-mono font-bold text-teal-700 bg-teal-50 px-2.5 py-1 rounded-none border border-teal-200">
@@ -1353,7 +1364,7 @@ export const SetupPage: React.FC<{ section?: SetupTab; embedded?: boolean }> = (
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-50 text-slate-500 uppercase text-[10px] tracking-wider font-semibold border-b border-slate-200">
                   <tr className="normal-case">
-                    <td colSpan={isAdmin ? 7 : 6} className="p-0 bg-white border-b border-slate-200">
+                    <td colSpan={isAdmin ? 8 : 7} className="p-0 bg-white border-b border-slate-200">
                       <TableToolbar
                         search={pageSizeSearch}
                         setSearch={setPageSizeSearch}
@@ -2090,6 +2101,41 @@ export const SetupPage: React.FC<{ section?: SetupTab; embedded?: boolean }> = (
                 onChange={(e) =>
                   setMachineForm({ ...machineForm, orderby: Number(e.target.value) })
                 }
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              मेसिन धनी (Machine Owner)
+            </label>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <select
+                value={machineForm.ownerId}
+                onChange={(e) => {
+                  const empId = e.target.value;
+                  const emp = employees.find((item) => item.id === empId);
+                  setMachineForm({
+                    ...machineForm,
+                    ownerId: empId,
+                    ownerName: emp ? emp.nameNepali : machineForm.ownerName,
+                  });
+                }}
+                className="w-full px-3 py-2 text-xs border border-slate-300 bg-white text-slate-800 focus:outline-none focus:border-slate-900"
+              >
+                <option value="">-- कर्मचारीबाट छान्नुहोस् (ऐच्छिक) --</option>
+                {employees.filter((emp) => emp.isActive).map((emp) => (
+                  <option key={emp.id} value={emp.id}>
+                    {emp.nameNepali} ({emp.designationNepali || emp.role})
+                  </option>
+                ))}
+              </select>
+              <Input
+                value={machineForm.ownerName}
+                onChange={(e) =>
+                  setMachineForm({ ...machineForm, ownerName: e.target.value, ownerId: '' })
+                }
+                placeholder="वा मेसिन धनीको नाम टाइप गर्नुहोस्"
               />
             </div>
           </div>

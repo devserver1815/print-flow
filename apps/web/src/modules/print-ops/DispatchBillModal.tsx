@@ -154,7 +154,24 @@ export const DispatchBillModal: React.FC<DispatchBillModalProps> = ({
   // Goods Items
   const [items, setItems] = useState<DispatchItem[]>(initialItems());
 
-  // Fetch company info and dispatch number preview
+  // Determine order type: Product Order vs Print Order
+  const isProductOrder =
+    order.extraProductionDetails?.templateType === 'product-order' ||
+    order.paperType === 'सामान / स्टोर आपूर्ति' ||
+    Boolean(order.orderNumber?.startsWith('PRD'));
+
+  // Multi-company selection
+  const [selectedCompanyId, setSelectedCompanyId] = useState<string>(
+    existingDispatch?.companyId || order.companyId || ''
+  );
+
+  // Fetch companies list, company info fallback, and company-specific dispatch number preview
+  const { data: companies = [] } = useQuery({
+    queryKey: ['companies'],
+    queryFn: api.getCompanies,
+    staleTime: 60_000,
+  });
+
   const { data: companyInfo } = useQuery({
     queryKey: ['company-info'],
     queryFn: api.getCompanyInfo,
@@ -162,14 +179,31 @@ export const DispatchBillModal: React.FC<DispatchBillModalProps> = ({
   });
 
   const { data: dispatchPreview } = useQuery({
-    queryKey: ['dispatch-number-preview'],
-    queryFn: api.getDispatchNumberPreview,
+    queryKey: ['dispatch-number-preview', selectedCompanyId || 'default'],
+    queryFn: () => api.getDispatchNumberPreview(selectedCompanyId || undefined),
     enabled: !isDispatched,
   });
 
-  // Automatically populate company details if creating a new dispatch
+  // Select default company when companies list loads
   useEffect(() => {
-    if (!isDispatched && companyInfo) {
+    if (!isDispatched && companies.length > 0 && !selectedCompanyId) {
+      const def = companies.find((c) => c.isDefault) || companies[0];
+      if (def) {
+        setSelectedCompanyId(def.id);
+        setFromName(def.name);
+        setFromPan(def.pan || def.vat || '');
+        setFromAddress(def.address || '');
+        setFromDispatchFrom(def.dispatchFrom || '');
+        if (def.authorizedSignatoryName && (!user?.nameNepali || user.nameNepali === 'प्रशासक')) {
+          setAuthorizedSignatureName(def.authorizedSignatoryName);
+        }
+      }
+    }
+  }, [companies, isDispatched, selectedCompanyId, user?.nameNepali]);
+
+  // Fallback to legacy companyInfo if companies list is empty
+  useEffect(() => {
+    if (!isDispatched && companies.length === 0 && companyInfo) {
       if (companyInfo.company_name) setFromName(companyInfo.company_name);
       if (companyInfo.pan) setFromPan(companyInfo.pan);
       if (companyInfo.address) setFromAddress(companyInfo.address);
@@ -178,7 +212,21 @@ export const DispatchBillModal: React.FC<DispatchBillModalProps> = ({
         setAuthorizedSignatureName(companyInfo.authorized_signatory_name);
       }
     }
-  }, [companyInfo, isDispatched, user?.nameNepali]);
+  }, [companies.length, companyInfo, isDispatched, user?.nameNepali]);
+
+  const handleSelectCompany = (companyId: string) => {
+    setSelectedCompanyId(companyId);
+    const comp = companies.find((c) => c.id === companyId);
+    if (comp) {
+      setFromName(comp.name);
+      setFromPan(comp.pan || comp.vat || '');
+      setFromAddress(comp.address || '');
+      setFromDispatchFrom(comp.dispatchFrom || '');
+      if (comp.authorizedSignatoryName && (!user?.nameNepali || user.nameNepali === 'प्रशासक')) {
+        setAuthorizedSignatureName(comp.authorizedSignatoryName);
+      }
+    }
+  };
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -232,6 +280,7 @@ export const DispatchBillModal: React.FC<DispatchBillModalProps> = ({
     setSaveSuccess(null);
     try {
       const payload: Partial<DispatchOrder> = {
+        companyId: selectedCompanyId || undefined,
         dispatchNumber: billNumber || undefined,
         dispatchDate,
         createdByName,
@@ -599,6 +648,23 @@ export const DispatchBillModal: React.FC<DispatchBillModalProps> = ({
                     <div className="font-bold text-stone-950 px-1 py-0.5 break-words whitespace-normal leading-normal">
                       {fromName}
                     </div>
+                  ) : companies.length > 0 ? (
+                    <div className="space-y-1">
+                      <select
+                        value={selectedCompanyId}
+                        onChange={(e) => handleSelectCompany(e.target.value)}
+                        className="w-full font-bold text-stone-950 bg-amber-50/50 border border-stone-300 px-1.5 py-1 text-xs focus:outline-none focus:border-stone-900 rounded-none no-print"
+                      >
+                        {companies.map((comp) => (
+                          <option key={comp.id} value={comp.id}>
+                            {comp.name} {comp.pan ? `(PAN: ${comp.pan})` : ''}
+                          </option>
+                        ))}
+                      </select>
+                      <div className="hidden print:block font-bold text-stone-950 px-1 py-0.5">
+                        {fromName}
+                      </div>
+                    </div>
                   ) : (
                     <input
                       type="text"
@@ -729,12 +795,13 @@ export const DispatchBillModal: React.FC<DispatchBillModalProps> = ({
         </div>
 
         {/* ------------------------------------------------------------------- */}
-        {/* SECTION 2: Goods Details                                            */}
+        {/* SECTION 2: Goods Details (Product Order) OR Order Name (Print Order) */}
         {/* ------------------------------------------------------------------- */}
-        <div className="border-b-2 border-stone-900">
-          <div className="bg-blue-300 print:bg-stone-200 border-b border-stone-900 px-3 py-1 text-[11px] font-bold text-stone-900 uppercase tracking-wide">
-            २. सामग्री विवरण (Goods Details)
-          </div>
+        {isProductOrder ? (
+          <div className="border-b-2 border-stone-900">
+            <div className="bg-blue-300 print:bg-stone-200 border-b border-stone-900 px-3 py-1 text-[11px] font-bold text-stone-900 uppercase tracking-wide">
+              २. सामग्री विवरण (Goods Details)
+            </div>
 
           <table className="w-full border-collapse text-left">
             <thead>
@@ -866,6 +933,37 @@ export const DispatchBillModal: React.FC<DispatchBillModalProps> = ({
             </tfoot>
           </table>
         </div>
+        ) : (
+          <div className="border-b-2 border-stone-900">
+            <div className="bg-blue-300 print:bg-stone-200 border-b border-stone-900 px-3 py-1 text-[11px] font-bold text-stone-900 uppercase tracking-wide">
+              २. अर्डरको नाम (Order Name)
+            </div>
+            <div className="p-3 bg-white flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <span className="text-[10px] text-stone-500 block">छपाई अर्डरको नाम / शीर्षक:</span>
+                <div className="text-sm font-black text-stone-950 mt-0.5">
+                  {order.jobTitle}
+                </div>
+              </div>
+              <div className="flex items-center gap-6 text-xs">
+                <div>
+                  <span className="text-[10px] text-stone-500 block">अर्डर नं.:</span>
+                  <span className="font-mono font-bold text-stone-900">{order.orderNumber}</span>
+                </div>
+                <div>
+                  <span className="text-[10px] text-stone-500 block">कागज / माध्यम:</span>
+                  <span className="font-semibold text-stone-900">{order.paperType || '—'}</span>
+                </div>
+                <div>
+                  <span className="text-[10px] text-stone-500 block">परिमाण (Quantity):</span>
+                  <span className="font-mono font-black text-stone-950">
+                    {toNepaliDigits(order.quantity)} {order.extraProductionDetails?.measurementUnit || 'थान'}
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* ------------------------------------------------------------------- */}
         {/* SECTION 3: Transportation Details                                   */}

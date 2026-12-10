@@ -243,8 +243,8 @@ export function JobOrderDetailPage() {
                 <span className="text-[10px] uppercase tracking-wider text-stone-400">हालको चरण</span>
                 <span className="rounded bg-teal-50 px-3 py-1 text-base font-black text-teal-700 border border-teal-200">{order.stage}</span>
                 <span className="text-[11px] text-stone-500">
-                  {order.assignedToEmployee?.nameNepali
-                    ? <span className="font-semibold text-stone-700">{order.assignedToEmployee.nameNepali} <span className="font-normal text-stone-400">जिम्मेवार</span></span>
+                  {order.assignedToEmployee?.nameNepali || order.assignedToName
+                    ? <span className="font-semibold text-stone-700">{order.assignedToEmployee?.nameNepali || order.assignedToName} <span className="font-normal text-stone-400">जिम्मेवार</span></span>
                     : <span className="text-stone-400">जिम्मेवारी लिइएको छैन</span>}
                 </span>
               </div>

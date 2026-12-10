@@ -388,10 +388,52 @@ export class SettingsController {
 
   async getNextDispatchNumberPreview(req: Request, res: Response) {
     try {
-      const preview = await settingsService.getNextDispatchNumberPreview();
+      const companyId = typeof req.query.companyId === 'string' ? req.query.companyId : undefined;
+      const preview = await settingsService.getNextDispatchNumberPreview(companyId);
       return sendSuccess(res, preview, 'डिस्प्याच नम्बर ढाँचा पूर्वावलोकन प्राप्त भयो');
     } catch (error: any) {
       return sendError(res, error.message || 'पूर्वावलोकन प्राप्त गर्न सकिएन', 500, error);
+    }
+  }
+
+  // -------------------------------------------------------------
+  // Multi-Company Management
+  // -------------------------------------------------------------
+  async getCompanies(_req: Request, res: Response) {
+    try {
+      const companies = await settingsService.getCompanies();
+      return sendSuccess(res, companies, 'कम्पनीहरूको सूची प्राप्त भयो');
+    } catch (error: any) {
+      return sendError(res, error.message || 'कम्पनी सूची लोड गर्न सकिएन', 500, error);
+    }
+  }
+
+  async createCompany(req: Request, res: Response) {
+    try {
+      const company = await settingsService.createCompany(req.body || {});
+      return sendSuccess(res, company, 'नयाँ कम्पनी सफलतापूर्वक दर्ता भयो', 201);
+    } catch (error: any) {
+      return sendError(res, error.message || 'कम्पनी दर्ता गर्न सकिएन', 400, error);
+    }
+  }
+
+  async updateCompany(req: Request, res: Response) {
+    try {
+      const id = String(req.params.id);
+      const company = await settingsService.updateCompany(id, req.body || {});
+      return sendSuccess(res, company, 'कम्पनी विवरण अद्यावधिक भयो');
+    } catch (error: any) {
+      return sendError(res, error.message || 'कम्पनी अद्यावधिक गर्न सकिएन', 400, error);
+    }
+  }
+
+  async deleteCompany(req: Request, res: Response) {
+    try {
+      const id = String(req.params.id);
+      await settingsService.deleteCompany(id);
+      return sendSuccess(res, { deleted: true }, 'कम्पनी हटाइयो');
+    } catch (error: any) {
+      return sendError(res, error.message || 'कम्पनी हटाउन सकिएन', 400, error);
     }
   }
 }

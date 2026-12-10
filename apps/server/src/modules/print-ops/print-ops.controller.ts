@@ -111,7 +111,13 @@ export class PrintOpsController {
   }
 
   async assignOrder(req: Request, res: Response) {
-    try { return sendSuccess(res, await printOpsService.assignOrder(req.params.id, req.body.employeeId, req.user), 'अर्डर जिम्मेवारलाई तोकियो'); }
+    try {
+      const payload = {
+        employeeId: req.body?.employeeId,
+        assignedToName: req.body?.assignedToName,
+      };
+      return sendSuccess(res, await printOpsService.assignOrder(req.params.id, payload, req.user), 'अर्डर जिम्मेवारलाई तोकियो');
+    }
     catch (error: any) { return sendError(res, error.message || 'अर्डर तोक्न सकिएन', 400, error); }
   }
 

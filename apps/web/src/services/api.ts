@@ -193,8 +193,35 @@ export interface JobOrder {
   extraProductionDetails?: any;
   assignedToEmployeeId?: string | null;
   assignedToEmployee?: Employee;
+  assignedToName?: string | null;
+  companyId?: string | null;
+  company?: Company | null;
   notes?: string;
   createdAt: string;
+}
+
+export interface Company {
+  id: string;
+  name: string;
+  nameEn?: string | null;
+  code?: string | null;
+  pan?: string | null;
+  vat?: string | null;
+  address?: string | null;
+  dispatchFrom?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  website?: string | null;
+  authorizedSignatoryName?: string | null;
+  dispatchPrefix: string;
+  dispatchSuffix: string;
+  dispatchSnPad: number;
+  dispatchTerms?: string | null;
+  isDefault: boolean;
+  isActive: boolean;
+  metadata?: Record<string, string>;
+  lastChalaniNumber?: number;
+  nextChalaniNumber?: number;
 }
 
 export interface DispatchItem {
@@ -213,6 +240,8 @@ export interface DispatchOrder {
   order?: JobOrder;
   dispatchNumber: string;
   dispatchDate: string;
+  companyId?: string | null;
+  chalaniSeq?: number | null;
   createdByUserId?: string | null;
   createdByName: string;
   transportMode?: string;
@@ -554,8 +583,11 @@ export const api = {
     }),
   takeOrderOwnership: (id: string) =>
     fetchJson<JobOrder>(`${BASE_URL}/print-ops/orders/${id}/ownership`, { method: 'PATCH' }),
-  assignOrder: (id: string, employeeId: string) =>
-    fetchJson<JobOrder>(`${BASE_URL}/print-ops/orders/${id}/assignment`, { method: 'PATCH', body: JSON.stringify({ employeeId }) }),
+  assignOrder: (id: string, target: string | { employeeId?: string; assignedToName?: string }) =>
+    fetchJson<JobOrder>(`${BASE_URL}/print-ops/orders/${id}/assignment`, {
+      method: 'PATCH',
+      body: JSON.stringify(typeof target === 'string' ? { employeeId: target } : target),
+    }),
   dropOrderOwnership: (id: string) =>
     fetchJson<JobOrder>(`${BASE_URL}/print-ops/orders/${id}/ownership`, { method: 'DELETE' }),
   moveOrderToNextDepartment: (id: string) =>
@@ -607,8 +639,26 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(data),
     }),
-  getDispatchNumberPreview: () =>
-    fetchJson<{ nextNumber: string; prefix: string; suffix: string; sn: number }>(
-      `${BASE_URL}/settings/company-info/dispatch-number-preview`
+  getDispatchNumberPreview: (companyId?: string) =>
+    fetchJson<{ nextNumber: string; prefix: string; suffix: string; sn: number; companyId?: string }>(
+      `${BASE_URL}/settings/company-info/dispatch-number-preview${companyId ? `?companyId=${encodeURIComponent(companyId)}` : ''}`
     ),
+
+  // Multi-Company Management
+  getCompanies: () =>
+    fetchJson<Company[]>(`${BASE_URL}/settings/companies`),
+  createCompany: (data: Partial<Company> & { metadata?: Record<string, string> }) =>
+    fetchJson<Company>(`${BASE_URL}/settings/companies`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  updateCompany: (id: string, data: Partial<Company> & { metadata?: Record<string, string> }) =>
+    fetchJson<Company>(`${BASE_URL}/settings/companies/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    }),
+  deleteCompany: (id: string) =>
+    fetchJson<{ deleted: boolean }>(`${BASE_URL}/settings/companies/${id}`, {
+      method: 'DELETE',
+    }),
 };
