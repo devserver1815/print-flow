@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useMemo } from 'react';
+import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { Plus, Trash2, ChevronDown, ExternalLink } from 'lucide-react';
@@ -10,6 +10,7 @@ import { api, Item, Customer, Employee, WorkflowTemplate, Department } from '../
 import { NepaliDatePickerInput } from '../../../components/NepaliDatePickerInput';
 import { FuzzySuggestionInput } from '../../../components/FuzzySuggestionInput';
 import { WorkflowStageSelector } from '../WorkflowStageSelector';
+import { AnchoredDropdown } from '../../../components/AnchoredDropdown';
 
 interface ProductOrderTemplateProps {
   formData: ProductOrderFormData;
@@ -78,16 +79,7 @@ export const ProductOrderTemplate: React.FC<ProductOrderTemplateProps> = ({
 
   const [activeDropdownRow, setActiveDropdownRow] = useState<number | null>(null);
   const dropdownRef = useRef<HTMLTableCellElement>(null);
-
-  useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
-        setActiveDropdownRow(null);
-      }
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
+  const closeCatalogDropdown = useCallback(() => setActiveDropdownRow(null), []);
 
   const getFilteredCatalogItems = (searchText: string) => {
     const q = (searchText || '').trim().toLowerCase();
@@ -441,12 +433,12 @@ export const ProductOrderTemplate: React.FC<ProductOrderTemplateProps> = ({
                     )}
                   </div>
 
-                  {activeDropdownRow === idx && (
-                    <div className="relative mt-0.5 w-full min-w-[200px] max-h-48 overflow-y-auto bg-white border border-stone-900 shadow-2xl z-50 divide-y divide-stone-100 rounded-none">
-                      <div className="bg-stone-100 px-2 py-1 text-[10px] font-bold text-stone-600 uppercase tracking-wider flex justify-between">
+                  <AnchoredDropdown anchorRef={dropdownRef} open={activeDropdownRow === idx} onClose={closeCatalogDropdown} maxHeight={240} className="rounded-none border-stone-900 shadow-2xl">
+                      <div className="flex shrink-0 justify-between bg-stone-100 px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-stone-600">
                         <span>सुझाव सामान सूची (Catalog Suggestions)</span>
                         <span className="text-[9px] text-stone-400 font-normal">वा नयाँ टाइप गर्नुहोस्</span>
                       </div>
+                      <div className="min-h-0 flex-1 divide-y divide-stone-100 overflow-y-auto overscroll-contain">
                       {getFilteredCatalogItems(row.description).map((ci) => (
                         <button
                           key={ci.id}
@@ -477,8 +469,8 @@ export const ProductOrderTemplate: React.FC<ProductOrderTemplateProps> = ({
                           <Link to="/inventory?tab=items" target="_blank" className="block mt-1 font-bold underline">वस्तु सूचीमा थप्न समीक्षा गर्नुहोस्</Link>
                         </div>
                       )}
-                    </div>
-                  )}
+                      </div>
+                  </AnchoredDropdown>
                 </td>
 
                 {/* 3. परिमाण */}

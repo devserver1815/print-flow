@@ -1,8 +1,9 @@
-import React, { useState, useRef, useEffect, useMemo } from 'react';
+import React, { useState, useRef, useMemo, useCallback } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import Fuse from 'fuse.js';
 import { api, Customer, Employee } from '../services/api';
 import { User, Building2, Sparkles } from 'lucide-react';
+import { AnchoredDropdown } from './AnchoredDropdown';
 
 export interface SuggestionItem {
   id: string;
@@ -25,6 +26,8 @@ export interface FuzzySuggestionInputProps {
   customers?: Customer[];
   employees?: Employee[];
   filterType?: 'all' | 'employees' | 'customers';
+  dropdownPlacement?: 'auto' | 'top' | 'bottom';
+  maxSuggestions?: number;
   disabled?: boolean;
   autoFocus?: boolean;
 }
@@ -38,12 +41,15 @@ export const FuzzySuggestionInput: React.FC<FuzzySuggestionInputProps> = ({
   customers: propCustomers,
   employees: propEmployees,
   filterType = 'all',
+  dropdownPlacement = 'auto',
+  maxSuggestions = 8,
   disabled = false,
   autoFocus = false,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const closeDropdown = useCallback(() => setIsOpen(false), []);
 
   // Fallback query for employees if not passed as prop
   const { data: fetchedEmployees = [] } = useQuery({
@@ -78,7 +84,7 @@ export const FuzzySuggestionInput: React.FC<FuzzySuggestionInputProps> = ({
             code: emp.employeeCode || '',
             phone: emp.phone || '',
             subLabel: [
-              emp.designationNepali,
+              emp.designationNepali || emp.roleRecord?.nameNepali,
               emp.department?.nameNepali,
               emp.employeeCode,
             ]
@@ -159,7 +165,7 @@ export const FuzzySuggestionInput: React.FC<FuzzySuggestionInputProps> = ({
   const filteredSuggestions = useMemo(() => {
     const q = (value || '').trim();
     if (!q) {
-      return suggestionList.slice(0, 8);
+      return suggestionList.slice(0, maxSuggestions);
     }
     const fuseMatches = fuse.search(q).map((r) => r.item);
     const qLower = q.toLowerCase();
@@ -180,19 +186,8 @@ export const FuzzySuggestionInput: React.FC<FuzzySuggestionInputProps> = ({
         combined.push(item);
       }
     }
-    return combined.slice(0, 8);
-  }, [value, fuse, suggestionList]);
-
-  // Close dropdown when clicked outside
-  useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setIsOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
+    return combined.slice(0, maxSuggestions);
+  }, [value, fuse, suggestionList, maxSuggestions]);
 
   const handleSelect = (selectedName: string) => {
     onChange(selectedName);
@@ -214,28 +209,29 @@ export const FuzzySuggestionInput: React.FC<FuzzySuggestionInputProps> = ({
         disabled={disabled}
         autoFocus={autoFocus}
         autoComplete="off"
-        className={
-          inputClassName ||
+        className={inputClassName ||
           'w-full border-0 bg-transparent p-0 text-xs font-semibold text-stone-900 focus:outline-none placeholder:text-stone-300'
         }
       />
 
-      {/* Suggestion Dropdown */}
-      {isOpen && (
-        <div className="absolute left-0 top-full mt-1.5 w-full min-w-[280px] max-w-[380px] bg-white border border-stone-400 shadow-xl z-50 rounded-none overflow-hidden animate-in fade-in-50 duration-100">
-          {/* Header */}
-          <div className="px-2.5 py-1.5 bg-stone-100 border-b border-stone-200 flex items-center justify-between text-[10px] text-stone-600 font-bold">
+      <AnchoredDropdown
+        anchorRef={containerRef}
+        open={isOpen}
+        onClose={closeDropdown}
+        placement={dropdownPlacement}
+        maxHeight={240}
+        className="animate-in fade-in-50 duration-100"
+      >
+          <div className="flex shrink-0 items-center justify-between border-b border-stone-200 bg-stone-100 px-2.5 py-1.5 text-[10px] font-bold text-stone-600">
             <span className="inline-flex items-center gap-1">
               <Sparkles size={11} className="text-amber-600" />
               परामर्श (सुझाव)
             </span>
-            <span className="text-[9px] font-medium text-stone-500">
-              फजी खोज सक्रिय
-            </span>
+            <span className="text-[9px] font-medium text-stone-500">फजी खोज सक्रिय</span>
           </div>
 
           {/* Suggestions List */}
-          <div className="max-h-56 overflow-y-auto divide-y divide-stone-100">
+          <div className="min-h-0 flex-1 divide-y divide-stone-100 overflow-y-auto overscroll-contain">
             {filteredSuggestions.length > 0 ? (
               filteredSuggestions.map((item) => (
                 <div
@@ -244,7 +240,7 @@ export const FuzzySuggestionInput: React.FC<FuzzySuggestionInputProps> = ({
                     e.preventDefault(); // Prevents input blur before click registers
                     handleSelect(item.name);
                   }}
-                  className="px-2.5 py-2 hover:bg-amber-50/80 cursor-pointer flex items-start justify-between gap-2 transition-colors group"
+                  className="flex cursor-pointer items-start justify-between gap-2 px-2.5 py-1.5 transition-colors group hover:bg-amber-50/80"
                 >
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5">
@@ -283,11 +279,10 @@ export const FuzzySuggestionInput: React.FC<FuzzySuggestionInputProps> = ({
           </div>
 
           {/* Footer note */}
-          <div className="px-2.5 py-1 bg-stone-50 border-t border-stone-200 text-[9px] text-stone-400">
+          <div className="shrink-0 border-t border-stone-200 bg-stone-50 px-2.5 py-1 text-[9px] text-stone-400">
             क्लिक गरी छनोट गर्नुहोस् वा सोझै लेख्नुहोस्
           </div>
-        </div>
-      )}
+      </AnchoredDropdown>
     </div>
   );
 };

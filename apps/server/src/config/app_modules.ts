@@ -119,6 +119,31 @@ export const APP_MODULES: AppModule[] = [
     ],
   },
   {
+    code: 'accounting',
+    nameNepali: 'लेखा तथा बिलिङ',
+    nameEnglish: 'Accounting & Billing',
+    category: 'लेखा तथा बिलिङ',
+    route: '/accounting',
+    iconKey: 'FileText',
+    sortOrder: 45,
+    permissions: [
+      {
+        key: 'accounting.invoice.create',
+        nameNepali: 'नयाँ बिल थप्ने',
+        nameEnglish: 'Add Bill',
+        action: 'create',
+        description: 'ग्राहकका लागि नयाँ बिल जारी गर्ने अनुमति',
+      },
+      {
+        key: 'accounting.manage',
+        nameNepali: 'खाता तथा जर्नल हेर्ने',
+        nameEnglish: 'View Accounts & Journals',
+        action: 'view',
+        description: 'खाता सूची तथा जर्नल प्रविष्टिहरू हेर्ने अनुमति',
+      },
+    ],
+  },
+  {
     code: 'inventory',
     nameNepali: 'वस्तु तथा सामग्री सूची',
     nameEnglish: 'Items & Products',

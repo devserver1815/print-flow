@@ -97,7 +97,7 @@ export const SetupPage: React.FC<{ section?: SetupTab; embedded?: boolean }> = (
 
   const savePermissionsMutation = useMutation({
     mutationFn: async () => {
-      const promises = Object.entries(localPerms).map(([role, perms]) => {
+      const promises = Object.entries(localPerms).filter(([role]) => role !== 'admin').map(([role, perms]) => {
         return api.updateRolePermissions(role, perms);
       });
       return Promise.all(promises);
@@ -129,7 +129,12 @@ export const SetupPage: React.FC<{ section?: SetupTab; embedded?: boolean }> = (
 
   const matrixRoles = React.useMemo(() => {
     if (!permMatrix?.roles) return [];
-    return permMatrix.roles;
+    const preferredOrder = ['admin', 'accounting', 'design', 'print', 'post_print', 'delivery', 'store', 'user'];
+    const roleOrder = new Map(preferredOrder.map((role, index) => [role, index]));
+    return [...permMatrix.roles].sort((a, b) =>
+      (roleOrder.get(a.key) ?? preferredOrder.length) - (roleOrder.get(b.key) ?? preferredOrder.length) ||
+      a.label.localeCompare(b.label)
+    );
   }, [permMatrix]);
 
 
@@ -1722,7 +1727,7 @@ export const SetupPage: React.FC<{ section?: SetupTab; embedded?: boolean }> = (
               </p>
               <div className="flex items-center gap-2 mt-2 text-xs text-teal-800 bg-teal-50 border border-teal-200 px-3 py-1.5 rounded-none font-medium inline-flex">
                 <CheckCircle2 className="w-3.5 h-3.5 text-teal-600 shrink-0" />
-                <span>व्यवस्थापक (Admin) सँग प्रणालीका सम्पूर्ण अधिकारहरू स्वतः सुरक्षित रहन्छन्। (लेखापाल/Accountant को भूमिका हालको लागि निष्क्रिय गरिएको छ)</span>
+                <span>व्यवस्थापक (Admin) सँग प्रणालीका सम्पूर्ण अधिकारहरू सुरक्षित रहन्छन्। लेखापाल (Accountant) लाई बिल थप्ने अनुमति दिइएको छ।</span>
               </div>
             </div>
 
@@ -1818,10 +1823,13 @@ export const SetupPage: React.FC<{ section?: SetupTab; embedded?: boolean }> = (
                                 <button
                                   type="button"
                                   onClick={() => togglePermission(r.key, perm.key)}
+                                  disabled={r.key === 'admin'}
+                                  aria-label={`${r.label}: ${perm.label}`}
+                                  title={r.key === 'admin' ? 'Admin permissions are fixed' : undefined}
                                   className={`inline-flex items-center justify-center w-7 h-7 rounded-none transition-all ${
                                     isChecked
-                                      ? 'bg-stone-900 text-white shadow-xs hover:bg-stone-800 ring-2 ring-stone-900/15'
-                                      : 'bg-stone-100 text-stone-300 hover:bg-stone-200 hover:text-stone-500 border border-stone-200'
+                                      ? `bg-stone-900 text-white shadow-xs ring-2 ring-stone-900/15 ${r.key === 'admin' ? '' : 'hover:bg-stone-800'}`
+                                      : `bg-stone-100 text-stone-300 border border-stone-200 ${r.key === 'admin' ? '' : 'hover:bg-stone-200 hover:text-stone-500'}`
                                   }`}
                                 >
                                   {isChecked ? (

@@ -12,11 +12,17 @@ import { JobOrderEntity, JobOrderStage } from './job-order.entity';
 import { OrderActivityEntity, OrderActivityType } from './order-activity.entity';
 import { OrderEditLogEntity, OrderFieldChange } from './order-edit-log.entity';
 import { DispatchOrderEntity } from './dispatch-order.entity';
-import { CompanyInfoEntity } from '../settings/company-info.entity';
 import { CompanyEntity } from '../settings/company.entity';
 
 const isValidUuid = (value?: string): boolean =>
   typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
+
+const getPersistedDispatchQuantity = (dispatch: DispatchOrderEntity): number => {
+  if (['draft', 'cancelled', 'canceled', 'failed', 'error', 'void', 'rejected'].includes(String(dispatch.status || '').toLowerCase())) return 0;
+  const savedTotal = Number(dispatch.totalQuantity);
+  if (Number.isFinite(savedTotal) && savedTotal > 0) return savedTotal;
+  return (dispatch.items || []).reduce((sum, item) => sum + (Number(item.quantity) || 0), 0);
+};
 
 const orderRelations = [
   'orderType', 'customer', 'assignedToEmployee', 'company', 'parentOrder', 'workflowTemplate',
@@ -159,13 +165,44 @@ export class PrintOpsService {
     return order;
   }
 
+  async updateOrderBillStatus(orderId: string, billAdded: boolean, user?: AuthUser): Promise<JobOrderEntity> {
+    requireDatabase();
+    if (!isValidUuid(orderId)) throw new Error('Invalid order ID');
+    requireUser(user);
+    if (typeof billAdded !== 'boolean') throw new Error('बिलको स्थिति चयन गर्नुहोस्');
+    return AppDataSource.transaction(async (manager) => {
+      const repository = manager.getRepository(JobOrderEntity);
+      const order = await repository.findOne({ where: { id: orderId }, lock: { mode: 'pessimistic_write' } });
+      if (!order) throw new Error('अर्डर फेला परेन');
+      order.billAdded = billAdded;
+      return repository.save(order);
+    });
+  }
+
   async updateOrder(id: string, data: Partial<JobOrderEntity>, user?: AuthUser): Promise<JobOrderEntity> {
     requireDatabase();
     const actor = requireUser(user);
     return AppDataSource.transaction(async (manager) => {
       const orderRepo = manager.getRepository(JobOrderEntity);
-      const order = await orderRepo.findOne({ where: { id }, relations: orderRelations });
+      const order = await orderRepo.findOne({ where: { id }, lock: { mode: 'pessimistic_write' } });
       if (!order) throw new Error('अर्डर फेला परेन');
+
+      if (data.quantity !== undefined) {
+        const requestedQuantity = Number(data.quantity);
+        if (requestedQuantity !== Number(order.quantity)) {
+          if (actor.role !== 'admin') {
+            throw new Error('मूल अर्डर परिमाण परिवर्तन गर्न प्रशासक अनुमति आवश्यक छ');
+          }
+          if (!Number.isInteger(requestedQuantity) || requestedQuantity <= 0) {
+            throw new Error('अर्डर परिमाण शून्यभन्दा ठूलो पूर्ण संख्या हुनुपर्छ');
+          }
+          const existingDispatches = await manager.getRepository(DispatchOrderEntity).find({ where: { orderId: order.id } });
+          const dispatchedQuantity = existingDispatches.reduce((sum, dispatch) => sum + getPersistedDispatchQuantity(dispatch), 0);
+          if (requestedQuantity < dispatchedQuantity) {
+            throw new Error(`अर्डर परिमाण पहिले नै डिस्प्याच गरिएको ${dispatchedQuantity} भन्दा कम हुन सक्दैन`);
+          }
+        }
+      }
 
       const fieldLabels: Record<string, string> = {
         jobTitle: 'जबको शीर्षक',
@@ -250,7 +287,10 @@ export class PrintOpsService {
 
       // Check workflow template change
       if (data.workflowTemplateId && data.workflowTemplateId !== order.workflowTemplateId) {
-        const oldTemplateName = order.workflowTemplate?.nameNepali || 'पुरानो ढाँचा';
+        const oldTemplate = order.workflowTemplateId
+          ? await manager.getRepository(WorkflowTemplateEntity).findOneBy({ id: order.workflowTemplateId })
+          : null;
+        const oldTemplateName = oldTemplate?.nameNepali || 'पुरानो ढाँचा';
         const newTemplate = await manager.getRepository(WorkflowTemplateEntity).findOneBy({ id: data.workflowTemplateId });
         if (newTemplate) {
           const steps = await this.getTemplateSteps(manager, newTemplate.id);
@@ -767,7 +807,7 @@ export class PrintOpsService {
   private checkOrderFulfilled(order: JobOrderEntity, dispatches: DispatchOrderEntity[]): boolean {
     if (!dispatches || dispatches.length === 0) return false;
 
-    const totalDispatched = dispatches.reduce((sum, d) => sum + (Number(d.totalQuantity) || 0), 0);
+    const totalDispatched = dispatches.reduce((sum, dispatch) => sum + getPersistedDispatchQuantity(dispatch), 0);
     const orderQty = Number(order.quantity) || 0;
 
     // Check item-level fulfillment if order has productionItems
@@ -784,6 +824,7 @@ export class PrintOpsService {
 
         let dispatchedItemQty = 0;
         for (const d of dispatches) {
+          if (getPersistedDispatchQuantity(d) <= 0) continue;
           for (const dItem of (d.items || [])) {
             const dProd = (dItem.product || (dItem as any).description || '').trim().toLowerCase();
             if (dProd === itemDesc || dProd.includes(itemDesc) || itemDesc.includes(dProd)) {
@@ -887,7 +928,7 @@ export class PrintOpsService {
 
   async createDispatchOrder(
     orderId: string,
-    payload: Partial<DispatchOrderEntity> & { markCompleted?: boolean },
+    payload: Partial<DispatchOrderEntity> & { markCompleted?: boolean; draftId?: string },
     user?: AuthUser
   ): Promise<DispatchOrderEntity> {
     requireDatabase();
@@ -899,33 +940,77 @@ export class PrintOpsService {
         lock: { mode: 'pessimistic_write' },
       });
       if (!order) throw new Error('Order not found');
-      if (order.status === 'completed' || order.stage === 'सम्पन्न') {
+      const dispatchRepo = manager.getRepository(DispatchOrderEntity);
+      const partialOrders = await manager.getRepository(JobOrderEntity).find({ where: { parentOrderId: order.id }, select: { id: true } });
+      const relatedOrderIds = [order.id, ...partialOrders.map((partialOrder) => partialOrder.id)];
+      const priorDispatches = await dispatchRepo.find({ where: { orderId: In(relatedOrderIds) } });
+      const priorDispatchedQuantity = priorDispatches.reduce(
+        (sum, dispatch) => sum + getPersistedDispatchQuantity(dispatch),
+        0
+      );
+      const originalOrderQuantity = Number(order.quantity) || 0;
+      const remainingQuantity = Math.max(0, originalOrderQuantity - priorDispatchedQuantity);
+      const todayBs = ADToBS(new Date().toISOString().slice(0, 10));
+      const dispatchDate = payload.dispatchDate?.trim() || todayBs;
+      const createdByName = payload.createdByName?.trim() || actor.name || 'प्रशासक';
+      const toName = payload.toName?.trim() || order.customerName || 'ग्राहक';
+      if (!dispatchDate || !createdByName || !toName) {
+        throw new Error('मिति, जारी गर्ने व्यक्ति र प्राप्तकर्ता विवरण आवश्यक छन्');
+      }
+      const dispatchItems = payload.items && payload.items.length > 0 ? payload.items : [{
+        sn: 1,
+        product: order.jobTitle,
+        quantity: payload.totalQuantity ?? remainingQuantity,
+        unit: 'थान',
+        rate: '',
+        amount: '',
+        remarks: '',
+      }];
+      if (dispatchItems.some((item) => !String(item.product || '').trim())) {
+        throw new Error('प्रत्येक सामग्रीको विवरण आवश्यक छ');
+      }
+      const itemQuantities = dispatchItems.map((item) => Number(item.quantity));
+      if (itemQuantities.some((quantity) => !Number.isFinite(quantity) || quantity <= 0)) {
+        throw new Error('प्रत्येक डिस्प्याच परिमाण शून्यभन्दा ठूलो हुनुपर्छ');
+      }
+      const totalQuantity = itemQuantities.reduce((sum, quantity) => sum + quantity, 0);
+      if (!Number.isFinite(totalQuantity) || totalQuantity <= 0) {
+        throw new Error('डिस्प्याच परिमाण शून्यभन्दा ठूलो हुनुपर्छ');
+      }
+      if (payload.totalQuantity !== undefined && payload.totalQuantity !== null) {
+        const requestedQuantity = Number(payload.totalQuantity);
+        if (!Number.isFinite(requestedQuantity) || requestedQuantity <= 0) {
+          throw new Error('डिस्प्याच परिमाण शून्यभन्दा ठूलो हुनुपर्छ');
+        }
+        if (Math.abs(requestedQuantity - totalQuantity) > 0.01) {
+          throw new Error('डिस्प्याचको कुल परिमाण सामग्रीको परिमाणसँग मिलेन');
+        }
+      }
+      if (totalQuantity > remainingQuantity) {
+        throw new Error(`डिस्प्याच परिमाण बाँकी ${remainingQuantity} भन्दा बढी हुन सक्दैन`);
+      }
+      if ((order.status === 'completed' || order.stage === 'सम्पन्न') && remainingQuantity <= 0) {
         throw new Error('सम्पन्न भइसकेको अर्डरमा थप डिस्प्याच सिर्जना गर्न मिल्दैन');
       }
 
       // Resolve selected CompanyEntity (or default company) for independent Chalani numbering
       const companyRepo = manager.getRepository(CompanyEntity);
       let selectedCompany: CompanyEntity | null = null;
-      if (payload.companyId && isValidUuid(payload.companyId)) {
+      if (payload.companyId && !isValidUuid(payload.companyId)) {
+        throw new Error('छानिएको कम्पनीको परिचय मान्य छैन');
+      }
+      if (payload.companyId) {
         selectedCompany = await companyRepo.findOne({ where: { id: payload.companyId } });
+        if (!selectedCompany) throw new Error('छानिएको कम्पनी फेला परेन');
       }
       if (!selectedCompany) {
         selectedCompany = await companyRepo.findOne({ where: { isDefault: true, isActive: true } })
           || await companyRepo.findOne({ where: { isActive: true }, order: { createdAt: 'ASC' } });
       }
 
-      // Fetch company_info configuration as fallback
-      const companyInfoRows = await manager.getRepository(CompanyInfoEntity).find();
-      const companyInfo: Record<string, string> = {};
-      for (const row of companyInfoRows) {
-        companyInfo[row.key] = row.value ?? '';
-      }
-
-      const dispatchPrefix = selectedCompany ? (selectedCompany.dispatchPrefix ?? 'DB-२०८१-') : (companyInfo.dispatch_prefix ?? 'DB-२०८१-');
-      const dispatchSuffix = selectedCompany ? (selectedCompany.dispatchSuffix ?? '') : (companyInfo.dispatch_suffix ?? '');
-      const padLength = selectedCompany
-        ? Math.max(1, Number(selectedCompany.dispatchSnPad) || 3)
-        : Math.max(1, parseInt(companyInfo.dispatch_sn_pad || '3', 10) || 3);
+      const dispatchPrefix = selectedCompany?.dispatchPrefix ?? 'DB-२०८१-';
+      const dispatchSuffix = selectedCompany?.dispatchSuffix ?? '';
+      const padLength = Math.max(1, Number(selectedCompany?.dispatchSnPad) || 3);
 
       // Atomic sequential dispatch number generation per company
       const toNepaliDigits = (num: number | string) =>
@@ -933,6 +1018,14 @@ export class PrintOpsService {
 
       let dispatchNumber = payload.dispatchNumber?.trim();
       let chalaniSeq: number | null = null;
+      const draftId = payload.draftId;
+      const existingDraft = draftId
+        ? await dispatchRepo.findOne({
+          where: { id: draftId, orderId: order.id, status: 'draft' },
+          lock: { mode: 'pessimistic_write' },
+        })
+        : null;
+      if (draftId && !existingDraft) throw new Error('सेभ गरिएको चलानी मस्यौदा फेला परेन');
       if (!dispatchNumber) {
         if (selectedCompany) {
           const seqResult = await manager.query(
@@ -957,61 +1050,71 @@ export class PrintOpsService {
         dispatchNumber = toNepaliDigits(dispatchNumber);
       }
 
-      const todayBs = ADToBS(new Date().toISOString().slice(0, 10));
-      const dispatchDate = payload.dispatchDate || todayBs;
-      const totalQuantity = Number(payload.totalQuantity ?? order.quantity ?? 0);
-
       let createdByUserId: string | null = null;
       if (actor.id && isValidUuid(actor.id)) {
         const emp = await manager.getRepository(EmployeeEntity).findOne({ where: { id: actor.id } });
         if (emp) createdByUserId = emp.id;
       }
 
-      const dispatchRepo = manager.getRepository(DispatchOrderEntity);
-      const dispatch = dispatchRepo.create({
-        ...payload,
+      const { draftId: _draftId, ...dispatchPayload } = payload;
+      const dispatchFields: Partial<DispatchOrderEntity> = {
+        ...dispatchPayload,
         orderId: order.id,
         companyId: selectedCompany?.id || payload.companyId || null,
         chalaniSeq,
         dispatchNumber,
         dispatchDate,
         createdByUserId,
-        createdByName: payload.createdByName || actor.name || 'प्रशासक',
+        createdByName,
         totalQuantity,
-        status: payload.status || 'issued',
-        fromName: payload.fromName || selectedCompany?.name || companyInfo.company_name || 'प्रिन्टफ्लो डिजिटल प्रेस',
-        fromPan: payload.fromPan || selectedCompany?.pan || selectedCompany?.vat || companyInfo.pan || companyInfo.vat || '६००००००००',
-        fromAddress: payload.fromAddress || selectedCompany?.address || companyInfo.address || 'काठमाडौं, नेपाल',
-        fromDispatchFrom: payload.fromDispatchFrom || selectedCompany?.dispatchFrom || companyInfo.dispatch_from || 'मुख्य शाखा',
-        authorizedSignatureName: payload.authorizedSignatureName || selectedCompany?.authorizedSignatoryName || companyInfo.authorized_signatory_name || actor.name || 'अधिकारिक प्रतिनिधि',
-        toName: payload.toName || order.customerName || 'ग्राहक',
+        status: 'issued',
+        fromName: payload.fromName || selectedCompany?.name || 'प्रिन्टफ्लो डिजिटल प्रेस',
+        fromPan: payload.fromPan || selectedCompany?.pan || selectedCompany?.vat || '६००००००००',
+        fromAddress: payload.fromAddress || selectedCompany?.address || 'काठमाडौं, नेपाल',
+        fromDispatchFrom: payload.fromDispatchFrom || selectedCompany?.dispatchFrom || 'मुख्य शाखा',
+        authorizedSignatureName: payload.authorizedSignatureName || selectedCompany?.authorizedSignatoryName || actor.name || 'अधिकारिक प्रतिनिधि',
+        toName,
         toPan: payload.toPan || '',
         toAddress: payload.toAddress || '',
         toShipTo: payload.toShipTo || payload.toAddress || '',
-        items: payload.items && payload.items.length > 0 ? payload.items : [
-          {
-            sn: 1,
-            product: order.jobTitle,
-            quantity: order.quantity,
-            unit: 'थान',
-            rate: '',
-            amount: '',
-            remarks: '',
-          },
-        ],
-      });
+        items: dispatchItems,
+      };
+      const dispatch = existingDraft
+        ? Object.assign(existingDraft, dispatchFields)
+        : dispatchRepo.create(dispatchFields);
 
-      const savedDispatch = await dispatchRepo.save(dispatch);
+      let savedDispatch: DispatchOrderEntity;
+      try {
+        savedDispatch = await dispatchRepo.save(dispatch);
+      } catch (error: any) {
+        if (error?.driverError?.code === '23505' || error?.code === '23505') {
+          throw new Error('यो चलानी नम्बर पहिले नै प्रयोग भएको छ। नयाँ नम्बर राखेर पुनः प्रयास गर्नुहोस्।');
+        }
+        throw error;
+      }
 
-      // Compute total dispatched quantity across all dispatches for this order
-      const allDispatches = await dispatchRepo.find({
-        where: { orderId: order.id },
-      });
+      // The locked order and transaction already loaded every prior dispatch; reuse them
+      // instead of issuing a second full dispatch query after the insert.
+      const allDispatches = [...priorDispatches.filter((dispatch) => dispatch.id !== savedDispatch.id), savedDispatch];
       const accumulatedDispatched = allDispatches.reduce(
-        (sum, d) => sum + (Number(d.totalQuantity) || 0),
+        (sum, dispatch) => sum + getPersistedDispatchQuantity(dispatch),
         0
       );
-      const isFullyDispatched = this.checkOrderFulfilled(order, allDispatches);
+      const isFullyDispatched = accumulatedDispatched >= originalOrderQuantity;
+
+      // Keep the existing order status vocabulary: started represents an order
+      // with some issued quantity; completed is reserved for full fulfillment.
+      const priorStatus = order.status;
+      const priorStage = order.stage;
+      if (isFullyDispatched) {
+        order.status = 'completed';
+        order.stage = 'सम्पन्न';
+      } else if (accumulatedDispatched > 0) {
+        order.status = 'started';
+      }
+      if (order.status !== priorStatus || order.stage !== priorStage) {
+        await manager.getRepository(JobOrderEntity).save(order);
+      }
 
       // Record activity in timeline within the same transaction
       await manager.getRepository(OrderActivityEntity).save(
@@ -1025,16 +1128,9 @@ export class PrintOpsService {
           message: isFullyDispatched
             ? `डिस्प्याच चलानी बिल (${dispatchNumber}) जारी गरियो। कुल परिमाण (${accumulatedDispatched}/${order.quantity} थान) सम्पन्न भयो।`
             : `आंशिक डिस्प्याच चलानी बिल (${dispatchNumber}) जारी गरियो। परिमाण: ${totalQuantity}/${order.quantity} थान (बाँकी ${Math.max(0, Number(order.quantity) - accumulatedDispatched)} थान)।`,
-          toStatus: isFullyDispatched ? 'completed' : order.status,
+          toStatus: order.status,
         })
       );
-
-      // Only complete that order if all the quantities and items in the order are fulfilled!
-      if (isFullyDispatched) {
-        order.status = 'completed';
-        order.stage = 'सम्पन्न';
-        await manager.getRepository(JobOrderEntity).save(order);
-      }
 
       // If this order is a partial order, automatically complete the main order if quantities and items are fulfilled!
       if (order.parentOrderId) {
@@ -1051,7 +1147,7 @@ export class PrintOpsService {
     const order = await orderRepo.findOne({ where: { id: orderId } });
     if (!order) {
       return AppDataSource.getRepository(DispatchOrderEntity).find({
-        where: { orderId },
+        where: { orderId, status: Not('draft') },
         relations: ['order'],
         order: { createdAt: 'DESC' },
       });
@@ -1062,9 +1158,108 @@ export class PrintOpsService {
     const allIds = [order.id, ...children.map((c) => c.id)];
 
     return AppDataSource.getRepository(DispatchOrderEntity).find({
-      where: { orderId: In(allIds) },
+      where: { orderId: In(allIds), status: Not('draft') },
       relations: ['order'],
       order: { createdAt: 'DESC' },
+    });
+  }
+
+  async getDispatchDraftByOrderId(orderId: string): Promise<DispatchOrderEntity | null> {
+    requireDatabase();
+    return AppDataSource.getRepository(DispatchOrderEntity).findOne({
+      where: { orderId, status: 'draft' },
+      order: { updatedAt: 'DESC' },
+    });
+  }
+
+  async saveDispatchDraft(
+    orderId: string,
+    payload: Partial<DispatchOrderEntity>,
+    user?: AuthUser
+  ): Promise<DispatchOrderEntity> {
+    requireDatabase();
+    const actor = requireUser(user);
+
+    return AppDataSource.transaction(async (manager) => {
+      const order = await manager.getRepository(JobOrderEntity).findOne({
+        where: { id: orderId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!order) throw new Error('अर्डर फेला परेन');
+
+      const dispatchRepo = manager.getRepository(DispatchOrderEntity);
+      const partialOrders = await manager.getRepository(JobOrderEntity).find({ where: { parentOrderId: order.id }, select: { id: true } });
+      const relatedOrderIds = [order.id, ...partialOrders.map((partialOrder) => partialOrder.id)];
+      const priorDispatches = await dispatchRepo.find({ where: { orderId: In(relatedOrderIds) } });
+      const alreadyDispatched = priorDispatches.reduce((sum, dispatch) => sum + getPersistedDispatchQuantity(dispatch), 0);
+      const remaining = Math.max(0, Number(order.quantity) - alreadyDispatched);
+      const items = payload.items?.length ? payload.items : [{
+        sn: 1,
+        product: order.jobTitle,
+        quantity: payload.totalQuantity ?? remaining,
+        unit: 'थान',
+      }];
+      if (items.some((item) => !String(item.product || '').trim())) {
+        throw new Error('प्रत्येक सामग्रीको विवरण आवश्यक छ');
+      }
+      const itemQuantities = items.map((item) => Number(item.quantity));
+      if (itemQuantities.some((quantity) => !Number.isFinite(quantity) || quantity <= 0)) {
+        throw new Error('प्रत्येक डिस्प्याच परिमाण शून्यभन्दा ठूलो हुनुपर्छ');
+      }
+      const totalQuantity = itemQuantities.reduce((sum, quantity) => sum + quantity, 0);
+      if (!Number.isFinite(totalQuantity) || totalQuantity <= 0) {
+        throw new Error('डिस्प्याच परिमाण शून्यभन्दा ठूलो हुनुपर्छ');
+      }
+      if (payload.totalQuantity !== undefined && payload.totalQuantity !== null) {
+        const requestedQuantity = Number(payload.totalQuantity);
+        if (!Number.isFinite(requestedQuantity) || requestedQuantity <= 0) {
+          throw new Error('डिस्प्याच परिमाण शून्यभन्दा ठूलो हुनुपर्छ');
+        }
+        if (Math.abs(requestedQuantity - totalQuantity) > 0.01) {
+          throw new Error('डिस्प्याचको कुल परिमाण सामग्रीको परिमाणसँग मिलेन');
+        }
+      }
+      if (totalQuantity > Number(order.quantity)) {
+        throw new Error(`डिस्प्याच परिमाण मूल अर्डर परिमाण ${Number(order.quantity)} भन्दा बढी हुन सक्दैन`);
+      }
+      if (totalQuantity > remaining) {
+        throw new Error(`डिस्प्याच परिमाण बाँकी ${remaining} भन्दा बढी हुन सक्दैन`);
+      }
+
+      const existingDraft = await dispatchRepo.findOne({
+        where: { orderId: order.id, status: 'draft' },
+        lock: { mode: 'pessimistic_write' },
+      });
+      const todayBs = ADToBS(new Date().toISOString().slice(0, 10));
+      const selectedCompanyId = payload.companyId || order.companyId || null;
+      if (selectedCompanyId && !isValidUuid(selectedCompanyId)) throw new Error('छानिएको कम्पनीको परिचय मान्य छैन');
+      if (selectedCompanyId) {
+        const company = await manager.getRepository(CompanyEntity).findOne({ where: { id: selectedCompanyId } });
+        if (!company) throw new Error('छानिएको कम्पनी फेला परेन');
+      }
+      let createdByUserId: string | null = null;
+      if (actor.id && isValidUuid(actor.id)) {
+        const employee = await manager.getRepository(EmployeeEntity).findOne({ where: { id: actor.id } });
+        if (employee) createdByUserId = employee.id;
+      }
+      const draftFields: Partial<DispatchOrderEntity> = {
+        ...payload,
+        orderId: order.id,
+        companyId: selectedCompanyId,
+        dispatchNumber: existingDraft?.dispatchNumber || `DRAFT-${crypto.randomUUID()}`,
+        chalaniSeq: null,
+        dispatchDate: payload.dispatchDate || todayBs,
+        createdByUserId,
+        createdByName: payload.createdByName || actor.name || 'प्रशासक',
+        toName: payload.toName || order.customerName || 'ग्राहक',
+        items,
+        totalQuantity,
+        status: 'draft',
+      };
+      const draft = existingDraft
+        ? Object.assign(existingDraft, draftFields)
+        : dispatchRepo.create(draftFields);
+      return dispatchRepo.save(draft);
     });
   }
 
@@ -1086,10 +1281,41 @@ export class PrintOpsService {
 
     return AppDataSource.transaction(async (manager) => {
       const dispatchRepo = manager.getRepository(DispatchOrderEntity);
+      const dispatchSnapshot = await dispatchRepo.findOneBy({ id });
+      if (!dispatchSnapshot) throw new Error('Dispatch order not found');
+      const orderRepo = manager.getRepository(JobOrderEntity);
+      const order = await orderRepo.findOne({
+        where: { id: dispatchSnapshot.orderId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!order) throw new Error('Order not found');
       const existing = await dispatchRepo.findOne({ where: { id }, lock: { mode: 'pessimistic_write' } });
       if (!existing) throw new Error('Dispatch order not found');
 
       Object.assign(existing, payload);
+      if (payload.items !== undefined || payload.totalQuantity !== undefined) {
+        const updatedItems = payload.items ?? existing.items ?? [];
+        const itemQuantities = updatedItems.map((item) => Number(item.quantity));
+        if (itemQuantities.some((quantity) => !Number.isFinite(quantity) || quantity < 0)) {
+          throw new Error('डिस्प्याच परिमाण ऋणात्मक हुन सक्दैन');
+        }
+        const updatedQuantity = payload.items !== undefined
+          ? itemQuantities.reduce((sum, quantity) => sum + quantity, 0)
+          : Number(payload.totalQuantity);
+        if (!Number.isFinite(updatedQuantity) || updatedQuantity <= 0) {
+          throw new Error('डिस्प्याच परिमाण शून्यभन्दा ठूलो हुनुपर्छ');
+        }
+        const otherDispatches = await dispatchRepo.find({ where: { orderId: order.id } });
+        const alreadyDispatched = otherDispatches
+          .filter((dispatch) => dispatch.id !== existing.id)
+          .reduce((sum, dispatch) => sum + getPersistedDispatchQuantity(dispatch), 0);
+        if (alreadyDispatched + updatedQuantity > Number(order.quantity)) {
+          throw new Error(`डिस्प्याच परिमाण बाँकी ${Math.max(0, Number(order.quantity) - alreadyDispatched)} भन्दा बढी हुन सक्दैन`);
+        }
+        if (payload.items !== undefined) existing.items = updatedItems;
+        existing.totalQuantity = updatedQuantity;
+      }
+
       const updated = await dispatchRepo.save(existing);
 
       await manager.getRepository(OrderActivityEntity).save(

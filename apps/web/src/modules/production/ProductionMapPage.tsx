@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useMemo, useRef, useState, useCallback } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowRight, CheckCircle, Clock, GitBranch, Package, Search, UserCheck, UserMinus, UserPlus, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -11,6 +11,7 @@ import { PageHeader } from '../../components/PageHeader';
 import { getDueTiming } from '../../utils/dueTiming';
 import { toNepaliDigits } from '../../locales/i18n';
 import { DispatchBillModal } from '../print-ops/DispatchBillModal';
+import { AnchoredDropdown } from '../../components/AnchoredDropdown';
 
 const priorityRank: Record<string, number> = { urgent: 0, rush: 1, standard: 2 };
 const orderSort = (a: JobOrder, b: JobOrder) => {
@@ -365,6 +366,7 @@ function ModalAssignButton({ orderId, assignedEmployeeId, employees, pending, on
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const closeMenu = useCallback(() => setOpen(false), []);
   return (
     <div className="relative shrink-0 mt-0.5" ref={ref}>
       <button
@@ -376,21 +378,12 @@ function ModalAssignButton({ orderId, assignedEmployeeId, employees, pending, on
       >
         <UserPlus size={13} />
       </button>
-      {open && (
-        <>
-          <div
-            className="fixed inset-0 z-40 cursor-default"
-            onClick={(e) => {
-              e.stopPropagation();
-              setOpen(false);
-            }}
-          />
-          <div className="absolute left-0 top-full z-50 mt-1 min-w-[200px] border border-stone-200 bg-white shadow-lg">
-            <div className="flex items-center justify-between border-b border-stone-100 px-2 py-1.5 text-[11px] font-semibold text-stone-500">
+      <AnchoredDropdown anchorRef={ref} open={open} onClose={closeMenu} minWidth={200} maxHeight={240}>
+            <div className="flex shrink-0 items-center justify-between border-b border-stone-100 px-2 py-1.5 text-[11px] font-semibold text-stone-500">
               <span>जिम्मेवार तोक्नुहोस्</span>
               <button onClick={() => setOpen(false)}><X size={12} /></button>
             </div>
-            <div className="max-h-48 overflow-y-auto">
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
               {employees.length === 0 ? (
                 <div className="p-3 text-center text-xs text-stone-400">यस विभागमा कुनै कर्मचारी छैन</div>
               ) : (
@@ -406,9 +399,7 @@ function ModalAssignButton({ orderId, assignedEmployeeId, employees, pending, on
                 ))
               )}
             </div>
-          </div>
-        </>
-      )}
+      </AnchoredDropdown>
     </div>
   );
 }
@@ -445,6 +436,8 @@ function TaskCard({
   pending: boolean;
 }) {
   const [assignOpen, setAssignOpen] = useState(false);
+  const assignAnchorRef = useRef<HTMLButtonElement>(null);
+  const closeAssignMenu = useCallback(() => setAssignOpen(false), []);
   const due = getDueTiming(order.deliveryDate);
   const isCompleted = order.status === 'completed' || order.stage === 'सम्पन्न';
   const picked = !!order.assignedToEmployeeId;
@@ -485,6 +478,7 @@ function TaskCard({
             {/* Admin assign icon — stops propagation so it doesn't open modal */}
             {isAdmin && !isCompleted && (
               <button
+                ref={assignAnchorRef}
                 className="rounded border border-stone-200 bg-stone-50 p-0.5 text-stone-400 hover:bg-teal-50 hover:text-teal-700"
                 title="जिम्मेवार तोक्नुहोस्"
                 onClick={(e) => { e.stopPropagation(); setAssignOpen(v => !v); }}
@@ -498,20 +492,8 @@ function TaskCard({
         </div>
 
         {/* Floating assign dropdown overlay (admin only) — does NOT extend container */}
-        {isAdmin && assignOpen && (
-          <>
-            <div
-              className="fixed inset-0 z-20 cursor-default"
-              onClick={(e) => {
-                e.stopPropagation();
-                setAssignOpen(false);
-              }}
-            />
-            <div
-              className="absolute left-2 right-2 top-11 z-30 rounded border border-stone-300 bg-white shadow-2xl"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className="flex items-center justify-between border-b border-stone-100 bg-stone-50 px-2.5 py-1.5 text-[11px] font-semibold text-stone-700">
+        {isAdmin && <AnchoredDropdown anchorRef={assignAnchorRef} open={assignOpen} onClose={closeAssignMenu} width={320} maxHeight={240}>
+              <div className="flex shrink-0 items-center justify-between border-b border-stone-100 bg-stone-50 px-2.5 py-1.5 text-[11px] font-semibold text-stone-700">
                 <span>जिम्मेवार तोक्नुहोस्</span>
                 <button
                   type="button"
@@ -521,7 +503,7 @@ function TaskCard({
                   <X size={12} />
                 </button>
               </div>
-              <div className="max-h-44 overflow-y-auto py-0.5">
+              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain py-0.5">
                 {employees.length === 0 ? (
                   <div className="p-3 text-center text-[11px] text-stone-400">यस विभागमा कुनै कर्मचारी छैन</div>
                 ) : (
@@ -545,9 +527,7 @@ function TaskCard({
                   ))
                 )}
               </div>
-            </div>
-          </>
-        )}
+        </AnchoredDropdown>}
 
         {/* Partial batch link (if partial order) */}
         {order.isPartial && order.parentOrderId && (

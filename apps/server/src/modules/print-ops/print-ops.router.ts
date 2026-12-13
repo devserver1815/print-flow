@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { requirePermission } from '../../middlewares/auth.middleware';
 import { printOpsController } from './print-ops.controller';
 
 const router = Router();
@@ -6,6 +7,7 @@ const router = Router();
 // Order routes
 router.get('/orders', (req, res) => printOpsController.getOrders(req, res));
 router.get('/orders/:id', (req, res) => printOpsController.getOrderById(req, res));
+router.patch('/orders/:id/bill-status', requirePermission('accounting.invoice.create'), (req, res) => printOpsController.updateOrderBillStatus(req, res));
 router.put('/orders/:id', (req, res) => printOpsController.updateOrder(req, res));
 router.patch('/orders/:id', (req, res) => printOpsController.updateOrder(req, res));
 router.get('/orders/:id/edit-logs', (req, res) => printOpsController.getOrderEditLogs(req, res));
@@ -19,6 +21,8 @@ router.delete('/orders/:id/ownership', (req, res) => printOpsController.dropOrde
 router.patch('/orders/:id/department', (req, res) => printOpsController.moveOrderToDepartment(req, res));
 router.post('/orders/:id/partial-advance', (req, res) => printOpsController.partialAdvanceOrder(req, res));
 router.post('/orders/:id/dispatch', (req, res) => printOpsController.recordDispatchGenerated(req, res));
+router.get('/orders/:id/dispatches/draft', (req, res) => printOpsController.getDispatchDraftByOrder(req, res));
+router.post('/orders/:id/dispatches/draft', (req, res) => printOpsController.saveDispatchDraft(req, res));
 router.get('/orders/:id/dispatches', (req, res) => printOpsController.getDispatchesByOrder(req, res));
 router.post('/orders/:id/dispatches', (req, res) => printOpsController.createDispatch(req, res));
 router.get('/dispatches/:dispatchId', (req, res) => printOpsController.getDispatchById(req, res));

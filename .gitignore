@@ -7,6 +7,7 @@ apps/server/dist/
 apps/server/public_html/*
 !apps/server/public_html/.gitkeep
 release/
+database-backups/
 
 # Environment variables
 .env

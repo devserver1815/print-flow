@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef, useEffect } from 'react';
+import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, Link, useParams } from 'react-router-dom';
 import {
@@ -14,8 +14,11 @@ import {
   ChevronDown,
   UserCheck,
   X,
+  Search,
+  Check as CheckIcon,
 } from 'lucide-react';
-import { api, Customer } from '../../services/api';
+import { api, Company, Customer } from '../../services/api';
+import { AnchoredDropdown } from '../../components/AnchoredDropdown';
 import {
   OrderTemplateType,
   PrintOrderFormData,
@@ -25,6 +28,143 @@ import {
   PrintOrderTemplate,
   ProductOrderTemplate,
 } from './order-templates';
+
+interface SearchableOption {
+  id: string;
+  label: string;
+  detail?: string;
+}
+
+const DESIGNER_ROLE_CODE = 'design';
+
+const SearchableDropdown: React.FC<{
+  label: string;
+  placeholder: string;
+  buttonLabel?: string;
+  buttonClassName?: string;
+  popoverPlacement?: 'auto' | 'top' | 'bottom';
+  searchable?: boolean;
+  stickyClearOption?: boolean;
+  compactOptions?: boolean;
+  hideTrigger?: boolean;
+  openOverride?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  triggerRef?: React.RefObject<HTMLElement | null>;
+  dropdownMaxHeight?: number;
+  dropdownWidth?: number;
+  dropdownAlign?: 'start' | 'end';
+  options: SearchableOption[];
+  value: string;
+  onChange: (option: SearchableOption | null) => void;
+  emptyMessage: string;
+}> = ({ label, placeholder, buttonLabel, buttonClassName, popoverPlacement = 'auto', searchable = true, stickyClearOption = false, compactOptions = false, hideTrigger = false, openOverride, onOpenChange, triggerRef, dropdownMaxHeight = 224, dropdownWidth, dropdownAlign = 'start', options, value, onChange, emptyMessage }) => {
+  const [localIsOpen, setLocalIsOpen] = useState(false);
+  const isOpen = openOverride ?? localIsOpen;
+  const [search, setSearch] = useState('');
+  const dropdownRef = useRef<HTMLDivElement>(null);
+  const changeOpen = useCallback((open: boolean) => {
+    if (openOverride === undefined) setLocalIsOpen(open);
+    onOpenChange?.(open);
+  }, [openOverride, onOpenChange]);
+  const closeDropdown = useCallback(() => {
+    changeOpen(false);
+    setSearch('');
+  }, [changeOpen]);
+  const selectedOption = options.find((option) => option.id === value);
+  const filteredOptions = options.filter((option) =>
+    `${option.label} ${option.detail || ''}`.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())
+  );
+
+  const chooseOption = (option: SearchableOption | null) => {
+    onChange(option);
+    changeOpen(false);
+    setSearch('');
+  };
+
+  return (
+    <>
+      {!hideTrigger && <div ref={dropdownRef} className={buttonLabel ? 'relative shrink-0' : 'relative min-w-0 flex-1'}>
+      {label && <label className="mb-1 block text-[11px] font-bold text-stone-800">{label}</label>}
+      <button
+        type="button"
+        title={buttonLabel || selectedOption?.label || placeholder}
+        aria-label={label || buttonLabel || placeholder}
+        aria-haspopup="listbox"
+        aria-expanded={isOpen}
+        onClick={() => changeOpen(!isOpen)}
+        className={buttonClassName || 'flex h-9 w-full items-center justify-between gap-2 rounded-sm border border-stone-300 bg-white px-2.5 text-left text-xs font-semibold text-stone-900 shadow-xs hover:border-stone-400 focus:outline-none focus:ring-2 focus:ring-teal-700/20'}
+      >
+        {buttonLabel ? (
+          <span className="shrink-0">{buttonLabel}</span>
+        ) : (
+          <span className={selectedOption ? 'truncate' : 'truncate text-stone-500'}>
+            {selectedOption
+              ? `${selectedOption.label}${selectedOption.detail ? ` · ${selectedOption.detail}` : ''}`
+              : placeholder}
+          </span>
+        )}
+        <ChevronDown size={15} className={`shrink-0 text-stone-500 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
+      </button>
+      </div>}
+
+      <AnchoredDropdown anchorRef={triggerRef || dropdownRef} open={isOpen} onClose={closeDropdown} maxHeight={dropdownMaxHeight} width={dropdownWidth} minWidth={searchable ? 220 : 0} placement={popoverPlacement} align={dropdownAlign}>
+          {searchable && <div className="shrink-0 border-b border-stone-100 p-2">
+            <div className="relative">
+              <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-stone-400" />
+              <input
+                autoFocus
+                type="search"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder={`खोज्नुहोस्...`}
+                className="h-8 w-full rounded-sm border border-stone-200 bg-stone-50 pl-8 pr-2 text-xs text-stone-900 outline-none focus:border-teal-600 focus:bg-white"
+              />
+            </div>
+          </div>}
+          {searchable && stickyClearOption && value && (
+            <button
+              type="button"
+              onClick={() => chooseOption(null)}
+              aria-label="चयन हटाउनुहोस्"
+              className="shrink-0 border-b border-stone-100 px-2.5 py-1.5 text-left text-xs text-stone-500 hover:bg-stone-50"
+            >
+              चयन हटाउनुहोस्
+            </button>
+          )}
+          <div role="listbox" aria-label={label || buttonLabel || placeholder} className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-1">
+            {searchable && !stickyClearOption && value && (
+              <button
+                type="button"
+                role="option"
+                aria-selected={false}
+                onClick={() => chooseOption(null)}
+                className="w-full rounded-sm px-2 py-1.5 text-left text-xs text-stone-500 hover:bg-stone-50"
+              >
+                चयन हटाउनुहोस्
+              </button>
+            )}
+            {filteredOptions.map((option) => (
+              <button
+                type="button"
+                role="option"
+                aria-selected={option.id === value}
+                key={option.id}
+                onClick={() => chooseOption(option)}
+                className={`flex w-full items-center gap-2 rounded-sm px-2 ${compactOptions ? 'py-1' : 'py-1.5'} text-left hover:bg-teal-50 ${option.id === value ? 'bg-teal-50 text-teal-900' : 'text-stone-800'}`}
+              >
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-xs font-semibold">{option.label}</span>
+                  {option.detail && <span className="mt-0.5 block truncate text-[10px] text-stone-500">{option.detail}</span>}
+                </span>
+                {option.id === value && <CheckIcon size={14} className="shrink-0 text-teal-700" />}
+              </button>
+            ))}
+            {filteredOptions.length === 0 && <p className="px-3 py-3 text-center text-xs text-stone-500">{emptyMessage}</p>}
+          </div>
+      </AnchoredDropdown>
+    </>
+  );
+};
 
 export const NewOrderPage: React.FC = () => {
   const navigate = useNavigate();
@@ -43,8 +183,12 @@ export const NewOrderPage: React.FC = () => {
 
   // Order Assignment State (अर्डर तोक्नुहोस् / काम दिनुहोस्)
   const [showAssignPanel, setShowAssignPanel] = useState(false);
+  const closeAssignPanel = useCallback(() => setShowAssignPanel(false), []);
+  const assignButtonRef = useRef<HTMLButtonElement>(null);
   const [assignedToEmployeeId, setAssignedToEmployeeId] = useState<string>('');
   const [assignedToName, setAssignedToName] = useState<string>('');
+  const [selectedCompanyId, setSelectedCompanyId] = useState<string>('');
+  const companySelectionInitializedRef = useRef(false);
 
   // Queries for setup parameters, catalog items, and existing customers
   const { data: customers = [] } = useQuery({
@@ -82,6 +226,36 @@ export const NewOrderPage: React.FC = () => {
     queryFn: () => api.getEmployees(),
   });
 
+  const { data: companies = [] } = useQuery({
+    queryKey: ['companies'],
+    queryFn: api.getCompanies,
+  });
+
+  const employeeOptions: SearchableOption[] = employees
+    .filter((employee) => employee.isActive && (employee.roleRecord?.code || employee.role) === DESIGNER_ROLE_CODE)
+    .map((employee) => ({
+      id: employee.id,
+      label: employee.nameNepali,
+      detail: [employee.roleRecord?.nameEnglish || employee.designationNepali || 'Designer', employee.employeeCode].filter(Boolean).join(' · '),
+    }));
+
+  const companyOptions: SearchableOption[] = (companies as Company[])
+    .filter((company) => company.isActive)
+    .map((company) => ({
+      id: company.id,
+      label: company.name,
+      detail: company.nameEn || (company.pan ? `PAN: ${company.pan}` : undefined) || undefined,
+    }));
+
+  useEffect(() => {
+    if (isEdit || companies.length === 0 || companySelectionInitializedRef.current) return;
+    const defaultCompany = companies.find((company) => company.isDefault) || companies[0];
+    if (defaultCompany) {
+      setSelectedCompanyId(defaultCompany.id);
+      companySelectionInitializedRef.current = true;
+    }
+  }, [companies, isEdit]);
+
   const { data: workflowTemplates = [] } = useQuery({
     queryKey: ['workflow-templates'],
     queryFn: api.getWorkflowTemplates,
@@ -105,15 +279,7 @@ export const NewOrderPage: React.FC = () => {
     address: '',
   });
 
-  useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      if (customerDropdownRef.current && !customerDropdownRef.current.contains(e.target as Node)) {
-        setCustomerDropdownOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
+  const closeCustomerDropdown = useCallback(() => setCustomerDropdownOpen(false), []);
 
   // Filter Customer Suggestions based on companyName or contactPerson
   const filteredCustomerSuggestions = useMemo(() => {
@@ -160,10 +326,7 @@ export const NewOrderPage: React.FC = () => {
     setSelectedCustomerId(existingOrder.customerId || null);
     setAssignedToEmployeeId(existingOrder.assignedToEmployeeId || '');
     setAssignedToName(existingOrder.assignedToName || existingOrder.assignedToEmployee?.nameNepali || '');
-    if (existingOrder.assignedToEmployeeId || existingOrder.assignedToName) {
-      setShowAssignPanel(true);
-    }
-
+    setSelectedCompanyId(existingOrder.companyId || existingOrder.company?.id || '');
     const cf = details.customerForm || {};
     setCustomerForm({
       companyName: cf.companyName || existingOrder.customerName || '',
@@ -281,11 +444,9 @@ export const NewOrderPage: React.FC = () => {
   });
 
   const assignNowMutation = useMutation({
-    mutationFn: () =>
-      api.assignOrder(id!, {
-        employeeId: assignedToEmployeeId || undefined,
-        assignedToName: assignedToName || undefined,
-      }),
+    mutationFn: (designer: SearchableOption) => {
+      return api.assignOrder(id!, { employeeId: designer.id, assignedToName: designer.label });
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['orders'] });
       queryClient.invalidateQueries({ queryKey: ['order', id] });
@@ -295,22 +456,6 @@ export const NewOrderPage: React.FC = () => {
       alert(err.message || 'जिम्मेवारी तोक्न सकिएन');
     },
   });
-
-  // Unique machine owners from setup_parameters (group: machine)
-  const machineOwners = useMemo(() => {
-    const map = new Map<string, { ownerName: string; ownerId?: string; machineTitle: string }>();
-    for (const m of machines) {
-      const ownerName = m.detail?.ownerName?.trim();
-      if (ownerName && !map.has(ownerName)) {
-        map.set(ownerName, {
-          ownerName,
-          ownerId: m.detail?.ownerId || undefined,
-          machineTitle: m.title,
-        });
-      }
-    }
-    return Array.from(map.values());
-  }, [machines]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -361,6 +506,7 @@ export const NewOrderPage: React.FC = () => {
         customerId,
         customerName,
         phone: customerForm.mobile || '',
+        companyId: selectedCompanyId || null,
         assignedToEmployeeId: assignedToEmployeeId || undefined,
         assignedToName: assignedToName || undefined,
         jobTitle: printFormData.jobTitle.trim(),
@@ -421,6 +567,7 @@ export const NewOrderPage: React.FC = () => {
         customerId,
         customerName,
         phone: customerForm.mobile || '',
+        companyId: selectedCompanyId || null,
         assignedToEmployeeId: assignedToEmployeeId || undefined,
         assignedToName: assignedToName || undefined,
         jobTitle: rawTitle,
@@ -503,112 +650,8 @@ export const NewOrderPage: React.FC = () => {
             <Package className="w-3.5 h-3.5" />
             <span>सामान अर्डर (Product Order)</span>
           </button>
-
-          <button
-            type="button"
-            onClick={() => setShowAssignPanel((prev) => !prev)}
-            className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold transition-all rounded-none border-l border-stone-300 ${
-              showAssignPanel || assignedToEmployeeId || assignedToName
-                ? 'bg-teal-700 text-white shadow-xs'
-                : 'text-stone-700 hover:text-stone-950 hover:bg-stone-200/60'
-            }`}
-          >
-            <UserCheck className="w-3.5 h-3.5" />
-            <span>
-              अर्डर तोक्नुहोस् (Order Assign To)
-              {assignedToName ? `: ${assignedToName}` : ''}
-            </span>
-          </button>
         </div>
       </div>
-
-      {/* Inline Order Assignment Panel (काम दिनुहोस् / Order Assign To) */}
-      {showAssignPanel && (
-        <div className="p-3.5 border border-teal-300 bg-teal-50/60 shadow-2xs rounded-none flex flex-wrap items-end justify-between gap-3">
-          <div className="flex flex-wrap items-end gap-3 flex-1 min-w-[260px]">
-            <div className="min-w-[220px] flex-1 max-w-xs">
-              <label className="block text-[11px] font-bold text-stone-800 mb-1">
-                कर्मचारी छान्नुहोस् (Employee)
-              </label>
-              <select
-                value={assignedToEmployeeId}
-                onChange={(e) => {
-                  const empId = e.target.value;
-                  const emp = employees.find((item) => item.id === empId);
-                  setAssignedToEmployeeId(empId);
-                  setAssignedToName(emp ? emp.nameNepali : '');
-                }}
-                className="w-full text-xs px-2.5 py-1.5 bg-white border border-stone-300 font-semibold text-stone-900 focus:outline-none focus:border-stone-900 rounded-none"
-              >
-                <option value="">-- कर्मचारी छान्नुहोस् --</option>
-                {employees.filter((emp) => emp.isActive).map((emp) => (
-                  <option key={emp.id} value={emp.id}>
-                    {emp.nameNepali} ({emp.designationNepali || emp.role})
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {machineOwners.length > 0 && (
-              <div className="min-w-[220px] flex-1 max-w-xs">
-                <label className="block text-[11px] font-bold text-stone-800 mb-1">
-                  वा मेसिन धनी छान्नुहोस् (Machine Owner)
-                </label>
-                <select
-                  value={machineOwners.some((o) => o.ownerName === assignedToName) ? assignedToName : ''}
-                  onChange={(e) => {
-                    const ownerName = e.target.value;
-                    const owner = machineOwners.find((o) => o.ownerName === ownerName);
-                    setAssignedToEmployeeId(owner?.ownerId || '');
-                    setAssignedToName(ownerName);
-                  }}
-                  className="w-full text-xs px-2.5 py-1.5 bg-white border border-stone-300 font-semibold text-stone-900 focus:outline-none focus:border-stone-900 rounded-none"
-                >
-                  <option value="">-- मेसिन धनी छान्नुहोस् --</option>
-                  {machineOwners.map((o) => (
-                    <option key={o.ownerName} value={o.ownerName}>
-                      {o.ownerName} ({o.machineTitle})
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-
-            <div className="flex items-center gap-2">
-              {isEdit && (
-                <button
-                  type="button"
-                  disabled={(!assignedToEmployeeId && !assignedToName) || assignNowMutation.isPending}
-                  onClick={() => assignNowMutation.mutate()}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold rounded-none disabled:opacity-50"
-                >
-                  <UserCheck className="w-3.5 h-3.5" />
-                  <span>{assignNowMutation.isPending ? 'तोकिँदैछ...' : 'काम दिनुहोस् (Assign Work)'}</span>
-                </button>
-              )}
-              {(assignedToEmployeeId || assignedToName) && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAssignedToEmployeeId('');
-                    setAssignedToName('');
-                  }}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 border border-stone-300 bg-white hover:bg-stone-100 text-stone-700 text-xs font-semibold rounded-none"
-                >
-                  <X className="w-3 h-3" />
-                  <span>हटाउनुहोस्</span>
-                </button>
-              )}
-            </div>
-          </div>
-
-          <div className="text-[11px] font-semibold text-teal-900">
-            {assignedToName
-              ? `तोकिएको: ${assignedToName}`
-              : 'जिम्मेवार व्यक्ति चयन गरी अर्डर दर्ता गर्नुहोस्'}
-          </div>
-        </div>
-      )}
 
       <form onSubmit={handleSubmit} className="space-y-4">
         {/* --------------------------------------------------------------------- */}
@@ -690,12 +733,12 @@ export const NewOrderPage: React.FC = () => {
               </div>
 
               {/* Non-strict Suggestions Dropdown */}
-              {customerDropdownOpen && (
-                <div className="absolute left-0 top-full mt-1 w-full min-w-[320px] sm:min-w-[420px] max-h-60 overflow-y-auto bg-white border border-stone-900 shadow-2xl z-50 divide-y divide-stone-100 rounded-none">
-                  <div className="bg-stone-100 px-2.5 py-1.5 text-[10px] font-bold text-stone-600 uppercase tracking-wider flex justify-between border-b border-stone-200">
+              <AnchoredDropdown anchorRef={customerDropdownRef} open={customerDropdownOpen} onClose={closeCustomerDropdown} maxHeight={256} className="rounded-none border-stone-900 shadow-2xl">
+                  <div className="flex shrink-0 justify-between border-b border-stone-200 bg-stone-100 px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-stone-600">
                     <span>दर्ता ग्राहक सुझाव (Customer Suggestions)</span>
                     <span className="text-[9px] text-stone-400 font-normal">वा नयाँ टाइप गर्नुहोस्</span>
                   </div>
+                  <div className="min-h-0 flex-1 divide-y divide-stone-100 overflow-y-auto overscroll-contain">
                   {filteredCustomerSuggestions.map((cust) => (
                     <button
                       key={cust.id}
@@ -724,8 +767,8 @@ export const NewOrderPage: React.FC = () => {
                       कुनै दर्ता ग्राहक भेटिएन। टाइप गरिएको नाम नयाँ/ड्राफ्टको रूपमा दर्ता हुनेछ।
                     </div>
                   )}
-                </div>
-              )}
+                  </div>
+              </AnchoredDropdown>
             </div>
 
             <div>
@@ -807,7 +850,7 @@ export const NewOrderPage: React.FC = () => {
         {/* --------------------------------------------------------------------- */}
         {/* 4. BOTTOM ACTION STRIP                                                */}
         {/* --------------------------------------------------------------------- */}
-        <div className="flex items-center justify-between gap-3 bg-white p-3 border border-stone-300 rounded-none shadow-xs">
+        <div className="flex flex-col gap-3 bg-white p-3 border border-stone-300 rounded-none shadow-xs sm:flex-row sm:items-center sm:justify-between">
           <span className="text-[11px] text-stone-600 font-medium">
             ढाँचा:{' '}
             <b className="text-stone-950 font-bold">
@@ -815,15 +858,55 @@ export const NewOrderPage: React.FC = () => {
             </b>
           </span>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <SearchableDropdown
+              label=""
+              placeholder="कम्पनी (Company)"
+              buttonLabel="कम्पनी (Company)"
+              dropdownWidth={240}
+              buttonClassName="inline-flex items-center gap-1.5 px-3.5 py-2 border border-teal-600 text-teal-800 bg-teal-50 hover:bg-teal-100 text-xs font-bold rounded-none transition-colors"
+              options={companyOptions}
+              value={selectedCompanyId}
+              onChange={(option) => {
+                companySelectionInitializedRef.current = true;
+                setSelectedCompanyId(option?.id || '');
+              }}
+              emptyMessage="कम्पनी भेटिएन।"
+            />
+
             <button
+              ref={assignButtonRef}
               type="button"
               onClick={() => setShowAssignPanel((prev) => !prev)}
+              aria-haspopup="listbox"
+              aria-expanded={showAssignPanel}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 border border-teal-600 text-teal-800 bg-teal-50 hover:bg-teal-100 text-xs font-bold rounded-none transition-colors"
             >
               <UserCheck className="w-3.5 h-3.5" />
               <span>काम दिनुहोस् (Assign Work)</span>
             </button>
+
+            <SearchableDropdown
+              label=""
+              placeholder="खोज्नुहोस्..."
+              hideTrigger
+              triggerRef={assignButtonRef}
+              openOverride={showAssignPanel}
+              onOpenChange={setShowAssignPanel}
+              stickyClearOption
+              compactOptions
+              dropdownMaxHeight={200}
+              dropdownWidth={240}
+              dropdownAlign="end"
+              options={employeeOptions}
+              value={assignedToEmployeeId}
+              onChange={(option) => {
+                setAssignedToEmployeeId(option?.id || '');
+                setAssignedToName(option?.label || '');
+                if (option && isEdit) assignNowMutation.mutate(option);
+              }}
+              emptyMessage="सक्रिय डिजाइनर भेटिएन।"
+            />
 
             <button
               type="button"

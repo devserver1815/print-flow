@@ -79,6 +79,7 @@ export interface Employee {
   designationNepali: string;
   role: UserRole;
   roleId?: string;
+  roleRecord?: Role;
   joiningDate?: string;
   isActive: boolean;
   /** Write-only when creating or resetting an employee login. */
@@ -197,6 +198,7 @@ export interface JobOrder {
   companyId?: string | null;
   company?: Company | null;
   notes?: string;
+  billAdded?: boolean;
   createdAt: string;
 }
 
@@ -558,6 +560,11 @@ export const api = {
   // Orders
   getOrders: () => fetchJson<JobOrder[]>(`${BASE_URL}/print-ops/orders`),
   getOrderById: (id: string) => fetchJson<JobOrder>(`${BASE_URL}/print-ops/orders/${id}`),
+  updateOrderBillStatus: (id: string, billAdded: boolean) =>
+    fetchJson<JobOrder>(`${BASE_URL}/print-ops/orders/${id}/bill-status`, {
+      method: 'PATCH',
+      body: JSON.stringify({ billAdded }),
+    }),
   getOrderByNumberOrCode: (idOrNumber: string) =>
     fetchJson<JobOrder>(`${BASE_URL}/print-ops/orders/${encodeURIComponent(idOrNumber)}`),
   getOrderActivities: (idOrNumber: string) =>
@@ -601,7 +608,14 @@ export const api = {
     fetchJson<OrderActivity>(`${BASE_URL}/print-ops/orders/${id}/dispatch`, { method: 'POST' }),
   getOrderDispatches: (orderId: string) =>
     fetchJson<DispatchOrder[]>(`${BASE_URL}/print-ops/orders/${orderId}/dispatches`),
-  createDispatchOrder: (orderId: string, data: Partial<DispatchOrder> & { markCompleted?: boolean }) =>
+  getDispatchDraft: (orderId: string) =>
+    fetchJson<DispatchOrder | null>(`${BASE_URL}/print-ops/orders/${orderId}/dispatches/draft`),
+  saveDispatchDraft: (orderId: string, data: Partial<DispatchOrder>) =>
+    fetchJson<DispatchOrder>(`${BASE_URL}/print-ops/orders/${orderId}/dispatches/draft`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  createDispatchOrder: (orderId: string, data: Partial<DispatchOrder> & { markCompleted?: boolean; draftId?: string }) =>
     fetchJson<DispatchOrder>(`${BASE_URL}/print-ops/orders/${orderId}/dispatches`, {
       method: 'POST',
       body: JSON.stringify(data),

@@ -80,6 +80,7 @@ export const Sidebar: React.FC = () => {
       title: 'सञ्चालन तथा व्यवस्थापन',
       items: [
         { to: '/clients', label: t.nav.clients, icon: Building2, permission: 'customers.manage' },
+        { to: '/accounting', label: 'बिल थप्नुहोस् (Add Bill)', icon: FileText, permission: 'accounting.invoice.create' },
         { to: '/employees', label: t.setup.tabs.staff, icon: Users, permission: 'setup.manage' },
         { to: '/organization', label: 'विभाग तथा भूमिका', icon: Network, permission: 'setup.manage' },
         { to: '/permissions', label: t.rearrangement.permissions, icon: ShieldCheck, permission: 'setup.manage' },

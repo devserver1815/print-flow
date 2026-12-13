@@ -15,6 +15,7 @@ import {
   UserMinus,
   Activity,
   Truck,
+  ChevronDown,
 } from 'lucide-react';
 import { api, DispatchOrder } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
@@ -52,8 +53,9 @@ const formatNepaliDateTime = (dateStr?: string | Date | null): string => {
 export function JobOrderDetailPage() {
   const { id = '' } = useParams<{ id: string }>();
   const queryClient = useQueryClient();
-  const { user } = useAuth();
+  const { user, hasPermission } = useAuth();
   const [copied, setCopied] = useState(false);
+  const [billMenuOpen, setBillMenuOpen] = useState(false);
   const [note, setNote] = useState('');
   const [isVoucherOpen, setIsVoucherOpen] = useState(false);
   const [dispatchModalOpen, setDispatchModalOpen] = useState(false);
@@ -70,6 +72,14 @@ export function JobOrderDetailPage() {
     queryKey: ['order', id],
     queryFn: () => api.getOrderById(id),
     enabled: Boolean(id),
+  });
+
+  const updateBillStatus = useMutation({
+    mutationFn: (billAdded: boolean) => api.updateOrderBillStatus(id, billAdded),
+    onSuccess: (updatedOrder) => {
+      queryClient.setQueryData(['order', id], updatedOrder);
+      queryClient.invalidateQueries({ queryKey: ['orders'] });
+    },
   });
 
   const { data: activities = [] } = useQuery({
@@ -194,6 +204,7 @@ export function JobOrderDetailPage() {
     order.paperType === 'सामान / स्टोर आपूर्ति' ||
     order.orderNumber?.startsWith('PRD');
   const isCompleted = order.status === 'completed' || order.stage === 'सम्पन्न';
+  const billAdded = Boolean(order.billAdded);
 
   return (
     <div className="space-y-5 print:space-y-3">
@@ -399,6 +410,53 @@ export function JobOrderDetailPage() {
                   </Button>
                 );
               })()}
+            </div>
+
+            {/* Per-order bill attachment and persisted status */}
+            <div className="grid gap-4 rounded-xl border border-stone-200 bg-white px-5 py-4 shadow-sm sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
+              <div className="flex min-w-0 flex-wrap items-center gap-4">
+                <span className="text-base font-semibold text-stone-800">बिल (Bill)</span>
+                <div className="relative">
+                  <button
+                    type="button"
+                    aria-haspopup="menu"
+                    aria-expanded={billMenuOpen}
+                    onClick={() => setBillMenuOpen((open) => !open)}
+                    className="inline-flex h-10 min-w-32 items-center justify-between gap-3 rounded-lg border border-sky-200 bg-sky-50 px-4 text-sm font-semibold text-sky-600 shadow-sm transition-colors hover:bg-sky-100 disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    View
+                    <ChevronDown size={16} className={`transition-transform ${billMenuOpen ? 'rotate-180' : ''}`} />
+                  </button>
+                  {billMenuOpen && (
+                    <div role="menu" className="absolute left-0 top-full z-30 mt-1.5 w-56 rounded-xl border border-stone-200 bg-white p-2 shadow-lg">
+                      <button type="button" role="menuitemradio" aria-checked={billAdded} disabled={!hasPermission('accounting.invoice.create') || updateBillStatus.isPending} onClick={() => { setBillMenuOpen(false); updateBillStatus.mutate(true); }} className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${billAdded ? 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100' : 'text-stone-700 hover:bg-stone-50'}`}>
+                        <CheckCircle2 size={19} className="shrink-0 fill-emerald-600 text-white" />
+                        <span>Added Bill</span>
+                        {billAdded && <span className="ml-auto text-emerald-700">✓</span>}
+                      </button>
+                      <button type="button" role="menuitemradio" aria-checked={!billAdded} disabled={!hasPermission('accounting.invoice.create') || updateBillStatus.isPending} onClick={() => { setBillMenuOpen(false); updateBillStatus.mutate(false); }} className={`mt-1 flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${!billAdded ? 'bg-rose-50 text-rose-800 hover:bg-rose-100' : 'text-stone-700 hover:bg-stone-50'}`}>
+                        <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-rose-500 text-xs font-black text-white">✕</span>
+                        <span>Not Added</span>
+                        {!billAdded && <span className="ml-auto text-rose-700">✕</span>}
+                      </button>
+                      {updateBillStatus.isPending && <p className="px-3 pt-2 text-[11px] text-stone-500">स्थिति सुरक्षित हुँदैछ...</p>}
+                      {updateBillStatus.isError && <p role="alert" className="px-3 pt-2 text-[11px] text-rose-700">{updateBillStatus.error.message || 'स्थिति सुरक्षित गर्न सकिएन।'}</p>}
+                    </div>
+                  )}
+                </div>
+              </div>
+              <div className="flex items-center gap-3 sm:justify-end" aria-live="polite">
+                <span className="text-base font-medium text-stone-700">स्थिति (Status):</span>
+                {billAdded ? (
+                  <span className="inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm font-bold text-emerald-700" title="बिल संलग्न छ">
+                    <CheckCircle2 size={20} className="fill-emerald-600 text-white" /> Added
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-2 rounded-full border border-rose-200 bg-rose-50 px-4 py-2 text-sm font-bold text-rose-700" title="बिल संलग्न छैन">
+                    <span className="flex h-5 w-5 items-center justify-center rounded-full bg-rose-500 text-xs font-black text-white">✕</span> Not Added
+                  </span>
+                )}
+              </div>
             </div>
           </section>
 

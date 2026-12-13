@@ -36,6 +36,15 @@ export class PrintOpsController {
     }
   }
 
+  async updateOrderBillStatus(req: Request, res: Response) {
+    try {
+      const updated = await printOpsService.updateOrderBillStatus(req.params.id, req.body?.billAdded, req.user);
+      return sendSuccess(res, updated, 'बिलको स्थिति सुरक्षित भयो');
+    } catch (error: any) {
+      return sendError(res, error.message || 'बिलको स्थिति सुरक्षित गर्न सकिएन', 400, error);
+    }
+  }
+
   async createOrder(req: Request, res: Response) {
     try {
       const newOrder = await printOpsService.createOrder(req.body, req.user);
@@ -175,6 +184,24 @@ export class PrintOpsController {
       return sendSuccess(res, dispatches, 'डिस्प्याच सूची प्राप्त भयो');
     } catch (error: any) {
       return sendError(res, error.message || 'डिस्प्याच सूची प्राप्त गर्न सकिएन', 400, error);
+    }
+  }
+
+  async getDispatchDraftByOrder(req: Request, res: Response) {
+    try {
+      const draft = await printOpsService.getDispatchDraftByOrderId(req.params.id);
+      return sendSuccess(res, draft, 'चलानी मस्यौदा प्राप्त भयो');
+    } catch (error: any) {
+      return sendError(res, error.message || 'चलानी मस्यौदा प्राप्त गर्न सकिएन', 400, error);
+    }
+  }
+
+  async saveDispatchDraft(req: Request, res: Response) {
+    try {
+      const draft = await printOpsService.saveDispatchDraft(req.params.id, req.body, req.user);
+      return sendSuccess(res, draft, 'चलानी मस्यौदा सुरक्षित भयो');
+    } catch (error: any) {
+      return sendError(res, error.message || 'चलानी मस्यौदा सुरक्षित गर्न सकिएन', 400, error);
     }
   }
 

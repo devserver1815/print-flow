@@ -8,7 +8,6 @@ import { ProductionMachineEntity } from './machine.entity';
 import { MeasurementUnitEntity } from './measurement-unit.entity';
 import { SetupParameterEntity } from './setup-parameter.entity';
 import { ItemEntity } from './item.entity';
-import { CompanyInfoEntity } from './company-info.entity';
 import {
   CompanyEntity,
   CompanyMetadataEntity,
@@ -129,6 +128,13 @@ export class SettingsService {
         const permRepo = AppDataSource.getRepository(ModulePermissionEntity);
 
         dbRoles = await roleRepo.find({ order: { sortOrder: 'ASC' } });
+        const roleColumnOrder = ['admin', 'accounting', 'design', 'print', 'post_print', 'delivery', 'store', 'user'];
+        const roleOrder = new Map(roleColumnOrder.map((code, index) => [code, index]));
+        dbRoles.sort((a, b) =>
+          (roleOrder.get(a.code) ?? roleColumnOrder.length) - (roleOrder.get(b.code) ?? roleColumnOrder.length) ||
+          a.sortOrder - b.sortOrder ||
+          a.nameNepali.localeCompare(b.nameNepali)
+        );
 
         /* Fixture-role seeding is intentionally disabled.
         if (dbRoles.length === 0) {
@@ -324,6 +330,7 @@ export class SettingsService {
         await paramRepo.save(param);
       } catch (err: any) {
         console.warn('Could not write module_permission to DB:', err.message);
+        throw new Error(`भूमिकाको अनुमति सुरक्षित गर्न सकिएन: ${err.message}`);
       }
     }
 
@@ -606,7 +613,7 @@ export class SettingsService {
     if (isDatabaseConnected) {
       const repo = AppDataSource.getRepository(EmployeeEntity);
       return repo.find({
-        relations: ['department'],
+        relations: ['department', 'roleRecord'],
         order: { employeeCode: 'ASC' },
       });
     }
@@ -1145,11 +1152,30 @@ export class SettingsService {
     }
 
     try {
-      const repo = AppDataSource.getRepository(CompanyInfoEntity);
-      const rows = await repo.find();
-      const map: Record<string, string> = { ...fallback };
-      for (const r of rows) {
-        map[r.key] = r.value ?? '';
+      const companyRepo = AppDataSource.getRepository(CompanyEntity);
+      const company = await companyRepo.findOne({ where: { isDefault: true, isActive: true } })
+        || await companyRepo.findOne({ where: { isActive: true }, order: { createdAt: 'ASC' } });
+      if (!company) return fallback;
+
+      const map: Record<string, string> = {
+        company_name: company.name || fallback.company_name,
+        company_name_en: company.nameEn ?? fallback.company_name_en,
+        address: company.address ?? fallback.address,
+        dispatch_from: company.dispatchFrom ?? fallback.dispatch_from,
+        pan: company.pan ?? fallback.pan,
+        vat: company.vat ?? fallback.vat,
+        phone: company.phone ?? fallback.phone,
+        email: company.email ?? fallback.email,
+        website: company.website ?? fallback.website,
+        authorized_signatory_name: company.authorizedSignatoryName ?? fallback.authorized_signatory_name,
+        dispatch_prefix: company.dispatchPrefix ?? fallback.dispatch_prefix,
+        dispatch_suffix: company.dispatchSuffix ?? fallback.dispatch_suffix,
+        dispatch_sn_pad: String(company.dispatchSnPad || fallback.dispatch_sn_pad),
+        dispatch_terms: company.dispatchTerms ?? fallback.dispatch_terms,
+      };
+      const metadata = await AppDataSource.getRepository(CompanyMetadataEntity).find({ where: { companyId: company.id } });
+      for (const entry of metadata) {
+        if (!(entry.key in map)) map[entry.key] = entry.value ?? '';
       }
       return map;
     } catch (err) {
@@ -1160,24 +1186,55 @@ export class SettingsService {
 
   async updateCompanyInfo(entries: Record<string, string>): Promise<Record<string, string>> {
     if (!isDatabaseConnected && !AppDataSource.isInitialized) throw new Error('डाटाबेस जडान उपलब्ध छैन');
-    const repo = AppDataSource.getRepository(CompanyInfoEntity);
+    await AppDataSource.transaction(async (manager) => {
+      const companyRepo = manager.getRepository(CompanyEntity);
+      const metadataRepo = manager.getRepository(CompanyMetadataEntity);
+      const company = await companyRepo.findOne({ where: { isDefault: true, isActive: true } })
+        || await companyRepo.findOne({ where: { isActive: true }, order: { createdAt: 'ASC' } });
+      if (!company) throw new Error('कम्पनी फेला परेन');
 
-    for (const [key, value] of Object.entries(entries)) {
-      if (!key || typeof key !== 'string') continue;
-      const cleanKey = key.trim();
-      if (!cleanKey) continue;
-      const stringVal = value !== null && value !== undefined ? String(value) : '';
+      const fields: Record<string, keyof CompanyEntity> = {
+        company_name: 'name',
+        company_name_en: 'nameEn',
+        address: 'address',
+        dispatch_from: 'dispatchFrom',
+        pan: 'pan',
+        vat: 'vat',
+        phone: 'phone',
+        email: 'email',
+        website: 'website',
+        authorized_signatory_name: 'authorizedSignatoryName',
+        dispatch_prefix: 'dispatchPrefix',
+        dispatch_suffix: 'dispatchSuffix',
+        dispatch_terms: 'dispatchTerms',
+      };
 
-      const existing = await repo.findOne({ where: { key: cleanKey } });
-      if (existing) {
-        existing.value = stringVal;
-        await repo.save(existing);
-      } else {
-        const item = repo.create({ key: cleanKey, value: stringVal });
-        await repo.save(item);
+      for (const [key, value] of Object.entries(entries || {})) {
+        const cleanKey = key.trim();
+        if (!cleanKey) continue;
+        const stringValue = value == null ? '' : String(value);
+        if (cleanKey === 'dispatch_sn_pad') {
+          const pad = Number(stringValue);
+          if (!Number.isInteger(pad) || pad < 1) throw new Error('चलानी नम्बरको Padding कम्तीमा १ हुनुपर्छ');
+          company.dispatchSnPad = pad;
+          continue;
+        }
+        const field = fields[cleanKey];
+        if (field) {
+          (company as any)[field] = cleanKey === 'company_name' ? stringValue.trim() || company.name : stringValue;
+          continue;
+        }
+
+        const existing = await metadataRepo.findOne({ where: { companyId: company.id, key: cleanKey } });
+        if (existing) {
+          existing.value = stringValue;
+          await metadataRepo.save(existing);
+        } else {
+          await metadataRepo.save(metadataRepo.create({ companyId: company.id, key: cleanKey, value: stringValue }));
+        }
       }
-    }
-
+      await companyRepo.save(company);
+    });
     return this.getCompanyInfoMap();
   }
 

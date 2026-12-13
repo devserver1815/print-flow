@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   CheckCircle2,
   FileDown,
@@ -8,7 +8,6 @@ import {
   Loader2,
   Plus,
   Printer,
-  Save,
   Trash2,
   Truck,
   X,
@@ -30,6 +29,14 @@ interface DispatchBillModalProps {
   onSaved?: (dispatch: DispatchOrder) => void;
 }
 
+const NON_COUNTABLE_DISPATCH_STATUSES = new Set(['draft', 'cancelled', 'canceled', 'failed', 'error', 'void', 'rejected']);
+
+const parsePositiveQuantity = (value: string | number): number | null => {
+  if (typeof value === 'string' && value.trim() === '') return null;
+  const quantity = Number(value);
+  return Number.isFinite(quantity) && quantity > 0 ? quantity : null;
+};
+
 export const DispatchBillModal: React.FC<DispatchBillModalProps> = ({
   order,
   existingDispatch,
@@ -42,12 +49,30 @@ export const DispatchBillModal: React.FC<DispatchBillModalProps> = ({
   const isDispatched = Boolean(existingDispatch || createdDispatch);
   const isReadOnly = readOnly ?? isDispatched;
   const { user } = useAuth();
+  const queryClient = useQueryClient();
   const billRef = useRef<HTMLDivElement>(null);
+  const dispatchSubmissionLock = useRef(false);
+  const autosaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const autosaveRevision = useRef(0);
+  const autosavedRevision = useRef(0);
+  const autosavePromise = useRef<Promise<void> | null>(null);
+  const flushDraftBeforeClose = useRef<() => Promise<void>>(async () => undefined);
+  const closeRequest = useRef<() => void>(() => undefined);
+  const initialDispatchQuantity = existingDispatch
+    ? String(existingDispatch.totalQuantity || existingDispatch.items?.reduce((sum, item) => sum + (Number(item.quantity) || 0), 0) || '')
+    : '';
+  const latestQuantity = useRef(initialDispatchQuantity);
+  const latestDraftId = useRef<string | null>(null);
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
   const [isGeneratingImage, setIsGeneratingImage] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const orderQuantity = Number(order.quantity) || 0;
+  const [dispatchQuantity, setDispatchQuantity] = useState(initialDispatchQuantity);
+  const [quantitySaveStatus, setQuantitySaveStatus] = useState<'idle' | 'pending' | 'saving' | 'saved' | 'error'>('idle');
+  const [quantitySaveError, setQuantitySaveError] = useState('');
+  const quantityInitialized = useRef(Boolean(existingDispatch));
 
   // Auto download trigger if opened via download action button
   useEffect(() => {
@@ -103,6 +128,8 @@ export const DispatchBillModal: React.FC<DispatchBillModalProps> = ({
   const [validUpto, setValidUpto] = useState(
     existingDispatch?.notes || order.deliveryDate ? toNepaliDigits(order.deliveryDate || '') : todayBs
   );
+  const [remarks, setRemarks] = useState(existingDispatch?.notes || '');
+  const latestRemarks = useRef(existingDispatch?.notes || '');
   const [transportMode, setTransportMode] = useState(existingDispatch?.transportMode || 'सडक (Road)');
   const [approxDistance, setApproxDistance] = useState(existingDispatch?.approxDistance || '५ कि.मि.');
   const [transactionType, setTransactionType] = useState(
@@ -153,6 +180,7 @@ export const DispatchBillModal: React.FC<DispatchBillModalProps> = ({
 
   // Goods Items
   const [items, setItems] = useState<DispatchItem[]>(initialItems());
+  const latestItems = useRef<DispatchItem[]>(items);
 
   // Determine order type: Product Order vs Print Order
   const isProductOrder =
@@ -181,8 +209,68 @@ export const DispatchBillModal: React.FC<DispatchBillModalProps> = ({
   const { data: dispatchPreview } = useQuery({
     queryKey: ['dispatch-number-preview', selectedCompanyId || 'default'],
     queryFn: () => api.getDispatchNumberPreview(selectedCompanyId || undefined),
-    enabled: !isDispatched,
+    enabled: !isDispatched && Boolean(selectedCompanyId),
   });
+
+  const { data: orderDispatches, isLoading: dispatchesLoading, isFetching: dispatchesFetching, isError: dispatchesError } = useQuery({
+    queryKey: ['order-dispatches', order.id],
+    queryFn: () => api.getOrderDispatches(order.id),
+    staleTime: 0,
+    refetchOnMount: 'always',
+  });
+  const { data: dispatchDraft, isLoading: draftLoading } = useQuery({
+    queryKey: ['dispatch-draft', order.id],
+    queryFn: () => api.getDispatchDraft(order.id),
+    enabled: !existingDispatch && !readOnly,
+    staleTime: 0,
+  });
+  const savedOrderDispatches = orderDispatches || [];
+  const totalAlreadyDispatched = savedOrderDispatches.reduce(
+    (sum, dispatch) => NON_COUNTABLE_DISPATCH_STATUSES.has(String(dispatch.status || '').toLowerCase())
+      ? sum
+      : sum + (Number(dispatch.totalQuantity) > 0
+      ? Number(dispatch.totalQuantity)
+      : (dispatch.items || []).reduce((lineSum, item) => lineSum + (Number(item.quantity) || 0), 0)),
+    0
+  );
+  const remainingQuantity = Math.max(0, orderQuantity - totalAlreadyDispatched);
+
+  useEffect(() => {
+    if (draftLoading || quantityInitialized.current || existingDispatch) return;
+    if (dispatchDraft) {
+      if (dispatchDraft.items?.length) {
+        latestItems.current = dispatchDraft.items;
+        setItems(dispatchDraft.items);
+      }
+      latestDraftId.current = dispatchDraft.id;
+      setRemarks(dispatchDraft.notes || '');
+      latestRemarks.current = dispatchDraft.notes || '';
+      setDispatchQuantity(String(dispatchDraft.totalQuantity));
+      latestQuantity.current = String(dispatchDraft.totalQuantity);
+      autosavedRevision.current = autosaveRevision.current;
+      setQuantitySaveStatus('saved');
+      quantityInitialized.current = true;
+      return;
+    }
+    if (!orderDispatches || dispatchesFetching) return;
+    const remaining = Math.max(0, Number(order.quantity) - totalAlreadyDispatched);
+    const startingItems = initialItems();
+    if (startingItems.length === 1) {
+      startingItems[0] = { ...startingItems[0], quantity: remaining };
+    } else {
+      startingItems.forEach((item) => {
+        const matchedDispatchQuantity = savedOrderDispatches.reduce((sum, dispatch) => sum + (dispatch.items || [])
+          .filter((dispatchItem) => String(dispatchItem.product || '').trim().toLowerCase() === String(item.product || '').trim().toLowerCase())
+          .reduce((lineSum, dispatchItem) => lineSum + (Number(dispatchItem.quantity) || 0), 0), 0);
+        item.quantity = Math.max(0, (Number(item.quantity) || 0) - matchedDispatchQuantity);
+      });
+    }
+    latestItems.current = startingItems;
+    setItems(startingItems);
+    setDispatchQuantity(String(remaining));
+    latestQuantity.current = String(remaining);
+    quantityInitialized.current = true;
+  }, [dispatchDraft, draftLoading, orderDispatches, dispatchesFetching, existingDispatch, order.quantity, totalAlreadyDispatched]);
 
   // Select default company when companies list loads
   useEffect(() => {
@@ -230,7 +318,7 @@ export const DispatchBillModal: React.FC<DispatchBillModalProps> = ({
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') closeRequest.current();
     };
     document.body.style.overflow = 'hidden';
     document.body.classList.add('has-app-modal');
@@ -240,21 +328,139 @@ export const DispatchBillModal: React.FC<DispatchBillModalProps> = ({
       document.body.classList.remove('has-app-modal');
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [onClose]);
+  }, []);
 
   // Compute total quantity
   const totalQuantity = items.reduce((sum, item) => sum + (Number(item.quantity) || 0), 0);
+
+  const buildItemsForQuantity = (source: DispatchItem[], quantity: number): DispatchItem[] => {
+    const sourceItems = source.length ? source : initialItems();
+    const weights = sourceItems.map((item) => Math.max(0, Number(item.quantity) || 0));
+    const weightTotal = weights.reduce((sum, value) => sum + value, 0);
+    let allocated = 0;
+    return sourceItems.map((item, index) => {
+      const lineQuantity = index === sourceItems.length - 1
+        ? Math.round((quantity - allocated) * 100) / 100
+        : Math.round((weightTotal > 0 ? quantity * weights[index] / weightTotal : quantity / sourceItems.length) * 100) / 100;
+      allocated += lineQuantity;
+      return { ...item, quantity: lineQuantity, sn: index + 1 };
+    }).filter((item) => Number(item.quantity) > 0)
+      .map((item, index) => ({ ...item, sn: index + 1 }));
+  };
+
+  const saveLatestDispatchDraft = (): Promise<void> => {
+    if (autosavePromise.current) return autosavePromise.current;
+    if (autosaveTimer.current) {
+      clearTimeout(autosaveTimer.current);
+      autosaveTimer.current = null;
+    }
+    if (autosavedRevision.current >= autosaveRevision.current) return Promise.resolve();
+
+    const operation = Promise.resolve().then(async () => {
+      try {
+        while (autosavedRevision.current < autosaveRevision.current) {
+          const revision = autosaveRevision.current;
+          const quantity = parsePositiveQuantity(latestQuantity.current);
+          if (quantity === null) throw new Error('चलानी परिमाण शून्यभन्दा ठूलो हुनुपर्छ।');
+          if (quantity > orderQuantity) throw new Error(`चलानी परिमाण मूल अर्डर परिमाण ${orderQuantity} भन्दा बढी हुन सक्दैन।`);
+          if (quantity > remainingQuantity) throw new Error(`चलानी परिमाण हाल बाँकी ${remainingQuantity} भन्दा बढी हुन सक्दैन।`);
+          const quantityItems = buildItemsForQuantity(latestItems.current, quantity);
+          if (!quantityItems.length) throw new Error('चलानी सामग्री र परिमाण जाँच गर्नुहोस्।');
+
+          setQuantitySaveStatus('saving');
+          setQuantitySaveError('');
+          let savedDraft: DispatchOrder;
+          try {
+            savedDraft = await api.saveDispatchDraft(order.id, {
+              companyId: selectedCompanyId || undefined,
+              dispatchDate,
+              createdByName,
+              toName,
+              notes: latestRemarks.current,
+              items: quantityItems,
+              totalQuantity: quantity,
+            });
+          } catch (error) {
+            // If the user has entered a newer value while this request was in flight,
+            // retry with that value instead of surfacing the stale request's error.
+            if (revision !== autosaveRevision.current) continue;
+            throw error;
+          }
+          autosavedRevision.current = revision;
+          latestDraftId.current = savedDraft.id;
+          latestItems.current = savedDraft.items;
+          setItems(savedDraft.items);
+          queryClient.setQueryData(['dispatch-draft', order.id], savedDraft);
+          if (revision === autosaveRevision.current) {
+            const savedValue = String(savedDraft.totalQuantity);
+            latestQuantity.current = savedValue;
+            setDispatchQuantity(savedValue);
+            setQuantitySaveStatus('saved');
+            setErrorMsg(null);
+          }
+        }
+      } catch (error: any) {
+        setQuantitySaveStatus('error');
+        setQuantitySaveError(error.message || 'चलानी परिमाण सुरक्षित गर्न सकिएन।');
+        throw error;
+      }
+    });
+    const trackedOperation = operation.finally(() => {
+      if (autosavePromise.current === trackedOperation) autosavePromise.current = null;
+    });
+    autosavePromise.current = trackedOperation;
+    return trackedOperation;
+  };
+
+  const scheduleDispatchQuantityAutosave = (value: string) => {
+    latestQuantity.current = value;
+    setDispatchQuantity(value);
+    setQuantitySaveStatus('pending');
+    setQuantitySaveError('');
+    setErrorMsg(null);
+    setSaveSuccess(null);
+    autosaveRevision.current += 1;
+    if (autosaveTimer.current) clearTimeout(autosaveTimer.current);
+    autosaveTimer.current = setTimeout(() => {
+      autosaveTimer.current = null;
+      void saveLatestDispatchDraft().catch(() => undefined);
+    }, 600);
+  };
+
+  const scheduleRemarksAutosave = (value: string) => {
+    latestRemarks.current = value;
+    setRemarks(value);
+    autosaveRevision.current += 1;
+    setQuantitySaveStatus('pending');
+    setQuantitySaveError('');
+    if (autosaveTimer.current) clearTimeout(autosaveTimer.current);
+    autosaveTimer.current = setTimeout(() => {
+      autosaveTimer.current = null;
+      void saveLatestDispatchDraft().catch(() => undefined);
+    }, 600);
+  };
+
+  flushDraftBeforeClose.current = saveLatestDispatchDraft;
+  closeRequest.current = () => {
+    if (autosaveTimer.current) {
+      clearTimeout(autosaveTimer.current);
+      autosaveTimer.current = null;
+    }
+    void flushDraftBeforeClose.current().catch(() => undefined).finally(onClose);
+  };
 
   const handleItemChange = (index: number, field: keyof DispatchItem, val: any) => {
     setItems((prev) => {
       const next = [...prev];
       next[index] = { ...next[index], [field]: val };
+      latestItems.current = next;
       return next;
     });
   };
 
   const handleAddItem = () => {
-    setItems((prev) => [
+    setItems((prev) => {
+      const next = [
       ...prev,
       {
         sn: prev.length + 1,
@@ -265,21 +471,66 @@ export const DispatchBillModal: React.FC<DispatchBillModalProps> = ({
         amount: '',
         remarks: '',
       },
-    ]);
+      ];
+      latestItems.current = next;
+      return next;
+    });
   };
 
   const handleRemoveItem = (index: number) => {
     if (items.length <= 1) return;
-    setItems((prev) => prev.filter((_, i) => i !== index).map((it, idx) => ({ ...it, sn: idx + 1 })));
+    setItems((prev) => {
+      const next = prev.filter((_, i) => i !== index).map((it, idx) => ({ ...it, sn: idx + 1 }));
+      latestItems.current = next;
+      return next;
+    });
   };
 
   // Save and generate dispatch ("चलानी गर्नुहोस्")
   const handleDispatch = async () => {
+    // React state updates on the next render; the ref closes the rapid double-click window.
+    if (dispatchSubmissionLock.current || isSaving) return;
+    dispatchSubmissionLock.current = true;
     setIsSaving(true);
     setErrorMsg(null);
     setSaveSuccess(null);
     try {
-      const payload: Partial<DispatchOrder> = {
+      // Flush the debounced save first. The server revalidates again while holding
+      // the order lock in the create transaction.
+      await saveLatestDispatchDraft();
+      const quantity = parsePositiveQuantity(latestQuantity.current);
+      if (quantity === null) throw new Error('चलानी परिमाण शून्यभन्दा ठूलो हुनुपर्छ।');
+
+      const [latestOrder, latestOrderDispatches] = await Promise.all([
+        api.getOrderById(order.id),
+        api.getOrderDispatches(order.id),
+      ]);
+      const originalQuantity = Number(latestOrder.quantity) || 0;
+      const previouslyDispatched = latestOrderDispatches
+        .filter((dispatch) => !NON_COUNTABLE_DISPATCH_STATUSES.has(String(dispatch.status || '').toLowerCase()))
+        .reduce((sum, dispatch) => sum + (Number(dispatch.totalQuantity) > 0
+          ? Number(dispatch.totalQuantity)
+          : (dispatch.items || []).reduce((lineSum, item) => lineSum + (Number(item.quantity) || 0), 0)), 0);
+      const remainingBefore = Math.max(0, originalQuantity - previouslyDispatched);
+      if (quantity > originalQuantity) throw new Error(`चलानी परिमाण मूल अर्डर परिमाण ${originalQuantity} भन्दा बढी हुन सक्दैन।`);
+      if (quantity > remainingBefore) throw new Error(`चलानी परिमाण बाँकी ${remainingBefore} भन्दा बढी हुन सक्दैन।`);
+      if (!dispatchDate.trim() || !createdByName.trim() || !toName.trim()) {
+        throw new Error('मिति, जारी गर्ने व्यक्ति र प्राप्तकर्ता विवरण भर्नुहोस्।');
+      }
+      const dispatchItems = buildItemsForQuantity(latestItems.current, quantity);
+      if (dispatchItems.some((item) => !String(item.product || '').trim() || !Number.isFinite(Number(item.quantity)) || Number(item.quantity) <= 0)) {
+        throw new Error('प्रत्येक सामग्रीको विवरण र शून्यभन्दा ठूलो परिमाण भर्नुहोस्।');
+      }
+
+      const remainingAfter = Math.max(0, remainingBefore - quantity);
+      const unit = order.extraProductionDetails?.measurementUnit || 'थान';
+      const confirmation = remainingAfter === 0
+        ? 'यस चलानीपछि अर्डरको सम्पूर्ण परिमाण पूरा हुनेछ। के तपाईं चलानी गर्न चाहनुहुन्छ?'
+        : `यस चलानीपछि ${toNepaliDigits(remainingAfter)} ${unit} बाँकी रहनेछ। के तपाईं चलानी गर्न चाहनुहुन्छ?`;
+      if (!window.confirm(confirmation)) return;
+
+      const payload: Partial<DispatchOrder> & { draftId?: string } = {
+        draftId: latestDraftId.current || undefined,
         companyId: selectedCompanyId || undefined,
         dispatchNumber: billNumber || undefined,
         dispatchDate,
@@ -303,24 +554,34 @@ export const DispatchBillModal: React.FC<DispatchBillModalProps> = ({
         driverPhone,
         receiverSignatureName,
         authorizedSignatureName,
-        items,
-        totalQuantity,
+        notes: latestRemarks.current,
+        items: dispatchItems,
+        totalQuantity: quantity,
       };
 
       const saved = await api.createDispatchOrder(order.id, payload);
+      queryClient.setQueryData<DispatchOrder[]>(['order-dispatches', order.id], (current) => {
+        const dispatches = current || [];
+        return dispatches.some((dispatch) => dispatch.id === saved.id) ? dispatches : [saved, ...dispatches];
+      });
+      queryClient.setQueryData(['dispatch-draft', order.id], null);
+      latestDraftId.current = null;
+      latestItems.current = saved.items;
       setCreatedDispatch(saved);
       setBillNumber(saved.dispatchNumber);
-      const isComplete = totalQuantity >= Number(order.quantity);
+      const nextRemaining = Math.max(0, remainingBefore - Number(saved.totalQuantity || quantity));
+      const isComplete = nextRemaining === 0;
       setSaveSuccess(
         isComplete
           ? `चलानी (${saved.dispatchNumber}) सफलतापूर्वक जारी भयो र अर्डर सम्पन्न गरियो। अब PDF/PNG डाउनलोड वा प्रिन्ट गर्न सक्नुहुन्छ।`
-          : `आंशिक चलानी (${saved.dispatchNumber}) जारी भयो (परिमाण: ${totalQuantity}/${order.quantity})। अब PDF/PNG डाउनलोड वा प्रिन्ट गर्न सक्नुहुन्छ।`
+          : `आंशिक चलानी (${saved.dispatchNumber}) जारी भयो। बाँकी परिमाण: ${nextRemaining}। अब PDF/PNG डाउनलोड वा प्रिन्ट गर्न सक्नुहुन्छ।`
       );
       onSaved?.(saved);
     } catch (err: any) {
       console.error('Error saving dispatch order:', err);
       setErrorMsg(err.message || 'चलानी जारी गर्न सकिएन।');
     } finally {
+      dispatchSubmissionLock.current = false;
       setIsSaving(false);
     }
   };
@@ -512,13 +773,11 @@ export const DispatchBillModal: React.FC<DispatchBillModalProps> = ({
               variant="primary"
               size="sm"
               onClick={handleDispatch}
-              disabled={isSaving || items.length === 0}
+              disabled={isSaving || quantitySaveStatus === 'saving' || draftLoading || dispatchesLoading || dispatchesFetching || dispatchesError || parsePositiveQuantity(dispatchQuantity) === null || Number(dispatchQuantity) > orderQuantity || Number(dispatchQuantity) > remainingQuantity || !dispatchDate.trim() || !createdByName.trim() || !toName.trim() || items.length === 0}
               className="bg-emerald-700 hover:bg-emerald-800 text-white font-bold border-0 shadow-md"
               icon={isSaving ? <Loader2 size={14} className="animate-spin" /> : <CheckCircle2 size={14} />}
               title={
-                totalQuantity >= Number(order.quantity)
-                  ? 'सम्पूर्ण परिमाण चलानि गरी अर्डर सम्पन्न गर्नुहोस्'
-                  : `आंशिक परिमाण (${totalQuantity}/${order.quantity}) चलानि गर्नुहोस्`
+                `चलानी परिमाण ${dispatchQuantity || '—'} जारी गर्नुहोस्`
               }
             >
               {isSaving ? 'चलानि गरिँदैछ...' : 'चलानि गर्नुहोस्'}
@@ -569,7 +828,7 @@ export const DispatchBillModal: React.FC<DispatchBillModalProps> = ({
           {/* Close */}
           <button
             type="button"
-            onClick={onClose}
+            onClick={() => closeRequest.current()}
             className="p-1.5 text-stone-400 hover:text-white hover:bg-stone-800 transition-colors ml-1 cursor-pointer"
             title="बन्द गर्नुहोस्"
           >
@@ -587,15 +846,36 @@ export const DispatchBillModal: React.FC<DispatchBillModalProps> = ({
         className="w-full max-w-[210mm] min-w-[680px] bg-white border-2 border-stone-900 shadow-2xl text-stone-950 font-sans text-xs leading-tight select-text print:shadow-none print:border-stone-900 print:w-full print:max-w-none print:min-w-0 mb-12 box-border"
       >
         {/* Header Title Bar */}
-        <div className="p-4 border-b-2 border-stone-900 flex items-center justify-between">
-          <div>
-            <div className="text-xs sm:text-sm font-bold text-stone-700 tracking-wide uppercase">
-              {fromName || companyInfo?.company_name || 'प्रिन्टफ्लो डिजिटल प्रेस'}
-            </div>
-            <h1 className="text-2xl font-black tracking-tight text-blue-900 print:text-black">
+        <div className="p-4 border-b-2 border-stone-900">
+          <div className="flex flex-col items-center text-center">
+            {companies.length > 0 ? (
+              <>
+                <select
+                  aria-label="Dispatch company"
+                  value={selectedCompanyId}
+                  onChange={(event) => handleSelectCompany(event.target.value)}
+                  disabled={isReadOnly}
+                  className="no-print w-full max-w-[460px] rounded-md border border-stone-300 bg-stone-100 px-3 py-1.5 text-center text-sm font-bold text-stone-800 focus:border-teal-700 focus:outline-none disabled:cursor-default"
+                >
+                  {companies.map((company) => (
+                    <option key={company.id} value={company.id}>{company.name}</option>
+                  ))}
+                </select>
+                <div className="hidden print:block text-sm font-bold text-stone-700">
+                  {companies.find((company) => company.id === selectedCompanyId)?.name || fromName}
+                </div>
+              </>
+            ) : (
+              <div className="text-sm font-bold text-stone-700">
+                {fromName || companyInfo?.company_name || 'प्रिन्टफ्लो डिजिटल प्रेस'}
+              </div>
+            )}
+            <h1 className="mt-1 text-2xl font-black tracking-tight text-blue-900 print:text-black">
               चलानी बिल
             </h1>
-            <div className="flex items-center gap-1 text-[12px] font-bold text-stone-800 mt-1">
+          </div>
+          <div className="mt-2 flex items-end justify-between gap-3">
+            <div className="flex items-center gap-1 text-[12px] font-bold text-stone-800">
               <span>चलानी नं. :</span>
               {isReadOnly ? (
                 <span className="font-mono font-black text-stone-950">
@@ -612,8 +892,7 @@ export const DispatchBillModal: React.FC<DispatchBillModalProps> = ({
                 />
               )}
             </div>
-          </div>
-          <div className="text-right">
+            <div className="text-right">
             <p className="text-xs font-bold text-stone-800">
               अर्डर नं.: <span className="font-mono">{order.orderNumber}</span>
             </p>
@@ -625,182 +904,17 @@ export const DispatchBillModal: React.FC<DispatchBillModalProps> = ({
                 प्यान नं.: <span className="font-bold text-stone-900">{fromPan || companyInfo?.pan}</span>
               </p>
             )}
-          </div>
-        </div>
-
-        {/* ------------------------------------------------------------------- */}
-        {/* SECTION 1: Address Details                                          */}
-        {/* ------------------------------------------------------------------- */}
-        <div className="border-b-2 border-stone-900">
-          <div className="bg-blue-300 print:bg-stone-200 border-b border-stone-900 px-3 py-1 text-[11px] font-bold text-stone-900 uppercase tracking-wide">
-            १. ठेगाना विवरण (Address Details)
-          </div>
-          <div className="grid grid-cols-2 divide-x divide-stone-900">
-            {/* From */}
-            <div className="p-3 space-y-2">
-              <div className="bg-blue-200 print:bg-stone-100 px-2 py-0.5 font-bold text-[10px] border-b border-stone-400">
-                From (पठाउने प्रेषक):
-              </div>
-              <div className="space-y-1.5 pl-1">
-                <div>
-                  <span className="text-[10px] text-stone-500">कम्पनी / फर्म:</span>
-                  {isReadOnly ? (
-                    <div className="font-bold text-stone-950 px-1 py-0.5 break-words whitespace-normal leading-normal">
-                      {fromName}
-                    </div>
-                  ) : companies.length > 0 ? (
-                    <div className="space-y-1">
-                      <select
-                        value={selectedCompanyId}
-                        onChange={(e) => handleSelectCompany(e.target.value)}
-                        className="w-full font-bold text-stone-950 bg-amber-50/50 border border-stone-300 px-1.5 py-1 text-xs focus:outline-none focus:border-stone-900 rounded-none no-print"
-                      >
-                        {companies.map((comp) => (
-                          <option key={comp.id} value={comp.id}>
-                            {comp.name} {comp.pan ? `(PAN: ${comp.pan})` : ''}
-                          </option>
-                        ))}
-                      </select>
-                      <div className="hidden print:block font-bold text-stone-950 px-1 py-0.5">
-                        {fromName}
-                      </div>
-                    </div>
-                  ) : (
-                    <input
-                      type="text"
-                      value={fromName}
-                      onChange={(e) => setFromName(e.target.value)}
-                      className="w-full font-bold text-stone-950 bg-transparent px-1.5 py-0.5 border-0 focus:outline-none focus:bg-amber-50 rounded-none"
-                    />
-                  )}
-                </div>
-                <div>
-                  <span className="text-[10px] text-stone-500">स्थायी लेखा नं. (PAN / GSTIN):</span>
-                  {isReadOnly ? (
-                    <div className="font-mono font-semibold text-stone-950 px-1 py-0.5">
-                      {fromPan || '—'}
-                    </div>
-                  ) : (
-                    <input
-                      type="text"
-                      value={fromPan}
-                      onChange={(e) => setFromPan(e.target.value)}
-                      className="w-full font-mono font-semibold text-stone-950 bg-transparent px-1.5 py-0.5 border-0 focus:outline-none focus:bg-amber-50 rounded-none"
-                    />
-                  )}
-                </div>
-                <div>
-                  <span className="text-[10px] text-stone-500">ठेगाना:</span>
-                  {isReadOnly ? (
-                    <div className="text-stone-950 px-1 py-0.5 break-words whitespace-normal leading-normal">
-                      {fromAddress}
-                    </div>
-                  ) : (
-                    <input
-                      type="text"
-                      value={fromAddress}
-                      onChange={(e) => setFromAddress(e.target.value)}
-                      className="w-full text-stone-950 bg-transparent px-1.5 py-0.5 border-0 focus:outline-none focus:bg-amber-50 rounded-none"
-                    />
-                  )}
-                </div>
-                <div>
-                  <span className="text-[10px] text-stone-500">::Dispatch From:: (प्रस्थान बिन्दु):</span>
-                  {isReadOnly ? (
-                    <div className="text-stone-950 px-1 py-0.5 break-words whitespace-normal leading-normal">
-                      {fromDispatchFrom}
-                    </div>
-                  ) : (
-                    <input
-                      type="text"
-                      value={fromDispatchFrom}
-                      onChange={(e) => setFromDispatchFrom(e.target.value)}
-                      className="w-full text-stone-950 bg-transparent px-1.5 py-0.5 border-0 focus:outline-none focus:bg-amber-50 rounded-none"
-                    />
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {/* To */}
-            <div className="p-3 space-y-2">
-              <div className="bg-blue-200 print:bg-stone-100 px-2 py-0.5 font-bold text-[10px] border-b border-stone-400">
-                To (प्राप्तकर्ता / ग्राहक):
-              </div>
-              <div className="space-y-1.5 pl-1">
-                <div>
-                  <span className="text-[10px] text-stone-500">ग्राहक / फर्मको नाम:</span>
-                  {isReadOnly ? (
-                    <div className="font-bold text-stone-950 px-1 py-0.5 break-words whitespace-normal leading-normal">
-                      {toName}
-                    </div>
-                  ) : (
-                    <input
-                      type="text"
-                      value={toName}
-                      onChange={(e) => setToName(e.target.value)}
-                      className="w-full font-bold text-stone-950 bg-transparent px-1.5 py-0.5 border-0 focus:outline-none focus:bg-amber-50 rounded-none"
-                    />
-                  )}
-                </div>
-                <div>
-                  <span className="text-[10px] text-stone-500">स्थायी लेखा नं. (PAN / GSTIN):</span>
-                  {isReadOnly ? (
-                    <div className="font-mono font-semibold text-stone-950 px-1 py-0.5">
-                      {toPan || '—'}
-                    </div>
-                  ) : (
-                    <input
-                      type="text"
-                      value={toPan}
-                      onChange={(e) => setToPan(e.target.value)}
-                      placeholder="PAN नभएको खण्डमा खाली"
-                      className="w-full font-mono font-semibold text-stone-950 bg-transparent px-1.5 py-0.5 border-0 focus:outline-none focus:bg-amber-50 rounded-none"
-                    />
-                  )}
-                </div>
-                <div>
-                  <span className="text-[10px] text-stone-500">ठेगाना:</span>
-                  {isReadOnly ? (
-                    <div className="text-stone-950 px-1 py-0.5 break-words whitespace-normal leading-normal">
-                      {toAddress}
-                    </div>
-                  ) : (
-                    <input
-                      type="text"
-                      value={toAddress}
-                      onChange={(e) => setToAddress(e.target.value)}
-                      className="w-full text-stone-950 bg-transparent px-1.5 py-0.5 border-0 focus:outline-none focus:bg-amber-50 rounded-none"
-                    />
-                  )}
-                </div>
-                <div>
-                  <span className="text-[10px] text-stone-500">::Ship To:: (डेलिभरी गन्तव्य):</span>
-                  {isReadOnly ? (
-                    <div className="text-stone-950 px-1 py-0.5 break-words whitespace-normal leading-normal">
-                      {toShipTo}
-                    </div>
-                  ) : (
-                    <input
-                      type="text"
-                      value={toShipTo}
-                      onChange={(e) => setToShipTo(e.target.value)}
-                      className="w-full text-stone-950 bg-transparent px-1.5 py-0.5 border-0 focus:outline-none focus:bg-amber-50 rounded-none"
-                    />
-                  )}
-                </div>
-              </div>
             </div>
           </div>
         </div>
 
         {/* ------------------------------------------------------------------- */}
-        {/* SECTION 2: Goods Details (Product Order) OR Order Name (Print Order) */}
+        {/* SECTION 1: Goods Details (Product Order) OR Order Name (Print Order) */}
         {/* ------------------------------------------------------------------- */}
         {isProductOrder ? (
           <div className="border-b-2 border-stone-900">
             <div className="bg-blue-300 print:bg-stone-200 border-b border-stone-900 px-3 py-1 text-[11px] font-bold text-stone-900 uppercase tracking-wide">
-              २. सामग्री विवरण (Goods Details)
+              १. सामग्री विवरण (Goods Details)
             </div>
 
           <table className="w-full border-collapse text-left">
@@ -840,8 +954,9 @@ export const DispatchBillModal: React.FC<DispatchBillModalProps> = ({
                       <input
                         type="number"
                         min="0"
+                        max={remainingQuantity}
                         readOnly={isReadOnly}
-                        disabled={isReadOnly}
+                        disabled={isReadOnly || dispatchesLoading || dispatchesFetching || dispatchesError}
                         value={item.quantity}
                         onChange={(e) => handleItemChange(index, 'quantity', e.target.value)}
                         className="w-16 border-0 bg-transparent px-1 py-1 font-mono font-black text-center text-stone-950 focus:outline-none focus:bg-amber-50 rounded-none disabled:cursor-default"
@@ -936,7 +1051,7 @@ export const DispatchBillModal: React.FC<DispatchBillModalProps> = ({
         ) : (
           <div className="border-b-2 border-stone-900">
             <div className="bg-blue-300 print:bg-stone-200 border-b border-stone-900 px-3 py-1 text-[11px] font-bold text-stone-900 uppercase tracking-wide">
-              २. अर्डरको नाम (Order Name)
+              १. अर्डरको नाम (Order Name)
             </div>
             <div className="p-3 bg-white flex flex-wrap items-center justify-between gap-4">
               <div>
@@ -955,10 +1070,33 @@ export const DispatchBillModal: React.FC<DispatchBillModalProps> = ({
                   <span className="font-semibold text-stone-900">{order.paperType || '—'}</span>
                 </div>
                 <div>
-                  <span className="text-[10px] text-stone-500 block">परिमाण (Quantity):</span>
-                  <span className="font-mono font-black text-stone-950">
-                    {toNepaliDigits(order.quantity)} {order.extraProductionDetails?.measurementUnit || 'थान'}
+                  <span className="text-[10px] text-stone-500 block">चलानी परिमाण (Dispatch Quantity):</span>
+                  <span className="hidden print:inline font-mono font-black text-stone-950">
+                    {toNepaliDigits(dispatchQuantity || '0')} {order.extraProductionDetails?.measurementUnit || 'थान'}
                   </span>
+                  <div className="mt-1 flex items-center gap-1.5 no-print">
+                    <input
+                      aria-label="Dispatch quantity"
+                      type="number"
+                      min="1"
+                      max={Math.min(orderQuantity, remainingQuantity)}
+                      step="1"
+                      value={dispatchQuantity}
+                      disabled={isReadOnly || isSaving || dispatchesLoading || dispatchesFetching || dispatchesError || draftLoading}
+                      onChange={(event) => scheduleDispatchQuantityAutosave(event.target.value)}
+                      className="w-20 rounded border border-stone-300 bg-white px-1.5 py-1 font-mono font-bold text-stone-950 focus:border-teal-600 focus:outline-none disabled:cursor-default disabled:bg-stone-50"
+                    />
+                    <span className="text-[10px] text-stone-600">{order.extraProductionDetails?.measurementUnit || 'थान'}</span>
+                    <span className={`text-[10px] ${quantitySaveStatus === 'error' ? 'text-rose-600' : 'text-stone-500'}`} aria-live="polite">
+                      {quantitySaveStatus === 'pending' || quantitySaveStatus === 'saving'
+                        ? 'Saving...'
+                        : quantitySaveStatus === 'saved'
+                          ? 'Saved'
+                          : quantitySaveStatus === 'error'
+                            ? quantitySaveError
+                            : ''}
+                    </span>
+                  </div>
                 </div>
               </div>
             </div>
@@ -966,54 +1104,13 @@ export const DispatchBillModal: React.FC<DispatchBillModalProps> = ({
         )}
 
         {/* ------------------------------------------------------------------- */}
-        {/* SECTION 3: Transportation Details                                   */}
+        {/* SECTION 2: Vehicle Details                                          */}
         {/* ------------------------------------------------------------------- */}
         <div className="border-b-2 border-stone-900">
           <div className="bg-blue-300 print:bg-stone-200 border-b border-stone-900 px-3 py-1 text-[11px] font-bold text-stone-900 uppercase tracking-wide">
-            ३. ढुवानी विवरण (Transportation Details)
+            २. सवारी साधन विवरण (Vehicle Details)
           </div>
-          <div className="grid grid-cols-2 divide-x divide-stone-900 p-2.5 gap-2">
-            <div>
-              <span className="text-[10px] text-stone-500 block">Transport ID & Name / ढुवानी साधन:</span>
-              {isReadOnly ? (
-                <div className="font-semibold text-stone-950 py-0.5 break-words">
-                  {transportIdName}
-                </div>
-              ) : (
-                <input
-                  type="text"
-                  value={transportIdName}
-                  onChange={(e) => setTransportIdName(e.target.value)}
-                  className="w-full font-semibold text-stone-950 bg-transparent px-1.5 py-0.5 border-0 focus:outline-none focus:bg-amber-50 rounded-none"
-                />
-              )}
-            </div>
-            <div className="pl-2">
-              <span className="text-[10px] text-stone-500 block">Transport Doc. No. & Date / कागजात नं. र मिति:</span>
-              {isReadOnly ? (
-                <div className="font-semibold text-stone-950 py-0.5 break-words">
-                  {transportDocNo}
-                </div>
-              ) : (
-                <input
-                  type="text"
-                  value={transportDocNo}
-                  onChange={(e) => setTransportDocNo(e.target.value)}
-                  className="w-full font-semibold text-stone-950 bg-transparent px-1.5 py-0.5 border-0 focus:outline-none focus:bg-amber-50 rounded-none"
-                />
-              )}
-            </div>
-          </div>
-        </div>
-
-        {/* ------------------------------------------------------------------- */}
-        {/* SECTION 4: Vehicle Details                                          */}
-        {/* ------------------------------------------------------------------- */}
-        <div className="border-b-2 border-stone-900">
-          <div className="bg-blue-300 print:bg-stone-200 border-b border-stone-900 px-3 py-1 text-[11px] font-bold text-stone-900 uppercase tracking-wide">
-            ४. सवारी साधन विवरण (Vehicle Details)
-          </div>
-          <div className="grid grid-cols-4 divide-x divide-stone-900 text-[11px]">
+          <div className="grid grid-cols-2 sm:grid-cols-4 divide-x divide-stone-900 text-[11px]">
             <div className="p-2">
               <span className="text-[10px] text-stone-500 block">Mode:</span>
               <span className="font-bold text-stone-900">{transportMode}</span>
@@ -1070,7 +1167,33 @@ export const DispatchBillModal: React.FC<DispatchBillModalProps> = ({
         </div>
 
         {/* ------------------------------------------------------------------- */}
-        {/* SECTION 5: Signatures & Authorization                               */}
+        {/* SECTION 3: Remarks                                                   */}
+        <div className="border-b-2 border-stone-900">
+          <div className="bg-blue-300 print:bg-stone-200 border-b border-stone-900 px-3 py-1 text-[11px] font-bold text-stone-900 uppercase tracking-wide">
+            ३. कैफियत (Remarks)
+          </div>
+          {isReadOnly ? (
+            <div className="min-h-12 whitespace-pre-wrap break-words p-2.5 text-[11px] text-stone-900">
+              {remarks || '—'}
+            </div>
+          ) : (
+            <>
+              <textarea
+                aria-label="Dispatch remarks"
+                value={remarks}
+                onChange={(event) => scheduleRemarksAutosave(event.target.value)}
+                rows={2}
+                placeholder="कैफियत लेख्नुहोस्..."
+                className="no-print block min-h-12 w-full resize-y border-0 bg-white p-2.5 text-[11px] text-stone-900 focus:outline-none focus:bg-amber-50"
+              />
+              <div className="hidden print:block min-h-12 whitespace-pre-wrap break-words p-2.5 text-[11px] text-stone-900">
+                {remarks || '—'}
+              </div>
+            </>
+          )}
+        </div>
+
+        {/* SECTION 4: Signatures & Authorization                               */}
         {/* ------------------------------------------------------------------- */}
         <div className="p-4 grid grid-cols-2 gap-8 text-xs">
           {/* Receiver Signature */}

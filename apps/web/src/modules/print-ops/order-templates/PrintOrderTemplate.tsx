@@ -617,24 +617,26 @@ export const PrintOrderTemplate: React.FC<PrintOrderTemplateProps> = ({
       {/* ROW 7: 4-COLUMN SIGNATURE BOXES (Exact sharp table edges, Image 1)     */}
       {/* --------------------------------------------------------------------- */}
       <div className="grid grid-cols-2 sm:grid-cols-4 bg-white text-xs">
-        <div className="p-3 border-r border-b sm:border-b-0 border-stone-900 min-h-[90px] flex flex-col justify-between">
+        <div className="p-2.5 border-r border-b sm:border-b-0 border-stone-900 min-h-[72px] flex flex-col justify-between">
           <span className="font-bold text-[10px] text-stone-800">अर्डर दिनेको सही:</span>
-          <div className="mt-6 border-t border-dotted border-stone-400 pt-1">
+          <div className="mt-4 border-t border-dotted border-stone-400 pt-1">
             <FuzzySuggestionInput
               value={formData.signatures.customerSign}
               onChange={(val) => updateSignature('customerSign', val)}
               placeholder="नाम / पद"
               customers={customers}
               employees={employees}
-              filterType="customers"
+              filterType="employees"
+              dropdownPlacement="auto"
+              maxSuggestions={Number.MAX_SAFE_INTEGER}
               inputClassName="w-full border-0 bg-transparent p-0 text-[10px] text-stone-700 focus:outline-none placeholder:text-stone-300"
             />
           </div>
         </div>
 
-        <div className="p-3 border-r sm:border-r border-b sm:border-b-0 border-stone-900 min-h-[90px] flex flex-col justify-between">
+        <div className="p-2.5 border-r sm:border-r border-b sm:border-b-0 border-stone-900 min-h-[72px] flex flex-col justify-between">
           <span className="font-bold text-[10px] text-stone-800">अपरेटरको सही:</span>
-          <div className="mt-6 border-t border-dotted border-stone-400 pt-1">
+          <div className="mt-4 border-t border-dotted border-stone-400 pt-1">
             <FuzzySuggestionInput
               value={formData.signatures.operatorSign}
               onChange={(val) => updateSignature('operatorSign', val)}
@@ -642,14 +644,15 @@ export const PrintOrderTemplate: React.FC<PrintOrderTemplateProps> = ({
               customers={customers}
               employees={employees}
               filterType="employees"
+              maxSuggestions={Number.MAX_SAFE_INTEGER}
               inputClassName="w-full border-0 bg-transparent p-0 text-[10px] text-stone-700 focus:outline-none placeholder:text-stone-300"
             />
           </div>
         </div>
 
-        <div className="p-3 border-r border-stone-900 min-h-[90px] flex flex-col justify-between">
+        <div className="p-2.5 border-r border-stone-900 min-h-[72px] flex flex-col justify-between">
           <span className="font-bold text-[10px] text-stone-800">बाइन्डिङ गर्नेको सही:</span>
-          <div className="mt-6 border-t border-dotted border-stone-400 pt-1">
+          <div className="mt-4 border-t border-dotted border-stone-400 pt-1">
             <FuzzySuggestionInput
               value={formData.signatures.bindingSign}
               onChange={(val) => updateSignature('bindingSign', val)}
@@ -657,14 +660,15 @@ export const PrintOrderTemplate: React.FC<PrintOrderTemplateProps> = ({
               customers={customers}
               employees={employees}
               filterType="employees"
+              maxSuggestions={Number.MAX_SAFE_INTEGER}
               inputClassName="w-full border-0 bg-transparent p-0 text-[10px] text-stone-700 focus:outline-none placeholder:text-stone-300"
             />
           </div>
         </div>
 
-        <div className="p-3 min-h-[90px] flex flex-col justify-between">
+        <div className="p-2.5 min-h-[72px] flex flex-col justify-between">
           <span className="font-bold text-[10px] text-stone-800">प्रमाणित गर्नेको सही:</span>
-          <div className="mt-6 border-t border-dotted border-stone-400 pt-1">
+          <div className="mt-4 border-t border-dotted border-stone-400 pt-1">
             <FuzzySuggestionInput
               value={formData.signatures.approverSign}
               onChange={(val) => updateSignature('approverSign', val)}
@@ -672,6 +676,7 @@ export const PrintOrderTemplate: React.FC<PrintOrderTemplateProps> = ({
               customers={customers}
               employees={employees}
               filterType="employees"
+              maxSuggestions={Number.MAX_SAFE_INTEGER}
               inputClassName="w-full border-0 bg-transparent p-0 text-[10px] text-stone-700 focus:outline-none placeholder:text-stone-300"
             />
           </div>

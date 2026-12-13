@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useCallback } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { Bell, Search, Activity, LogOut, User, ShieldCheck, Settings as SettingsIcon } from 'lucide-react';
 import { t } from '../locales/i18n';
@@ -7,10 +7,13 @@ import { Modal } from './Modal';
 import { Input } from './Input';
 import { Button } from './Button';
 import { api } from '../services/api';
+import { AnchoredDropdown } from './AnchoredDropdown';
 
 export const Navbar: React.FC = () => {
   const { user, logout } = useAuth();
   const [showProfileMenu, setShowProfileMenu] = useState(false);
+  const profileAnchorRef = useRef<HTMLDivElement>(null);
+  const closeProfileMenu = useCallback(() => setShowProfileMenu(false), []);
   const [showPasswordSettings, setShowPasswordSettings] = useState(false);
   const [passwordForm, setPasswordForm] = useState({ currentPassword: '', newPassword: '' });
   const passwordMutation = useMutation({ mutationFn: () => api.changePassword(passwordForm.currentPassword, passwordForm.newPassword), onSuccess: () => { setPasswordForm({ currentPassword: '', newPassword: '' }); setShowPasswordSettings(false); } });
@@ -60,7 +63,7 @@ export const Navbar: React.FC = () => {
         </button>
 
         {/* Authenticated User Menu (No simulation dropdown) */}
-        <div className="relative pl-3 border-l border-stone-200 flex items-center">
+        <div ref={profileAnchorRef} className="relative pl-3 border-l border-stone-200 flex items-center">
           <button
             type="button"
             onClick={() => setShowProfileMenu(!showProfileMenu)}
@@ -70,11 +73,8 @@ export const Navbar: React.FC = () => {
             {user?.nameNepali ? user.nameNepali.charAt(0) : <User size={16} />}
           </button>
 
-          {showProfileMenu && (
-            <>
-              {/* Backdrop to close on outside click */}
-              <div className="fixed inset-0 z-40" onClick={() => setShowProfileMenu(false)} />
-              <div className="absolute right-0 top-full mt-2 w-72 bg-white shadow-2xl border border-stone-200 z-50 overflow-hidden" style={{ top: '100%' }}>
+          <AnchoredDropdown anchorRef={profileAnchorRef} open={showProfileMenu} onClose={closeProfileMenu} width={288} maxHeight={300} align="end">
+              <div className="min-h-0 flex-1 overflow-y-auto">
                 {/* Avatar + identity header */}
                 <div className={`px-5 py-4 ${roleInfo.tone}`}>
                   <div className="flex items-center gap-3">
@@ -135,8 +135,7 @@ export const Navbar: React.FC = () => {
                   </button>
                 </div>
               </div>
-            </>
-          )}
+          </AnchoredDropdown>
         </div>
       </div>
       <Modal isOpen={showPasswordSettings} onClose={() => setShowPasswordSettings(false)} title="सेटिङ — पासवर्ड परिवर्तन">

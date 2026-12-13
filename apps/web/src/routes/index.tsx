@@ -16,6 +16,7 @@ import { PublicOrderStatusPage } from '../modules/print-ops/PublicOrderStatusPag
 import { JobOrderDetailPage } from '../modules/print-ops/JobOrderDetailPage';
 import { StageTemplatesPage } from '../modules/setup/StageTemplatesPage';
 import { DepartmentBoardPage } from '../modules/production/DepartmentBoardPage';
+import { AccountingPage } from '../modules/accounting/AccountingPage';
 import { useAuth } from '../context/AuthContext';
 import { Loader2, ShieldAlert } from 'lucide-react';
 import { Card } from '../components/Card';
@@ -186,7 +187,7 @@ export const router = createBrowserRouter([
       },
       {
         path: 'accounting',
-        element: <Navigate to="/" replace />,
+        element: <ProtectedRoute permission="accounting.invoice.create"><AccountingPage /></ProtectedRoute>,
       },
       { path: 'employees', element: <ProtectedRoute permission="setup.manage"><SetupPage section="staff" /></ProtectedRoute> },
       { path: 'organization', element: <ProtectedRoute permission="setup.manage"><OrganizationPage /></ProtectedRoute> },
