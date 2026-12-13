@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Calendar,
+  Check,
   CheckCircle2,
   Copy,
   ExternalLink,
@@ -16,6 +17,7 @@ import {
   Activity,
   Truck,
   ChevronDown,
+  X,
 } from 'lucide-react';
 import { api, DispatchOrder } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
@@ -74,10 +76,16 @@ export function JobOrderDetailPage() {
     enabled: Boolean(id),
   });
 
+  const { data: orderBillStatus } = useQuery({
+    queryKey: ['order-bill-status', id],
+    queryFn: () => api.getOrderBillStatus(id),
+    enabled: Boolean(id),
+  });
+
   const updateBillStatus = useMutation({
-    mutationFn: (billAdded: boolean) => api.updateOrderBillStatus(id, billAdded),
-    onSuccess: (updatedOrder) => {
-      queryClient.setQueryData(['order', id], updatedOrder);
+    mutationFn: (billStatus: 'added' | 'not_added') => api.updateOrderBillStatus(id, billStatus),
+    onSuccess: (updatedStatus) => {
+      queryClient.setQueryData(['order-bill-status', id], updatedStatus);
       queryClient.invalidateQueries({ queryKey: ['orders'] });
     },
   });
@@ -204,7 +212,7 @@ export function JobOrderDetailPage() {
     order.paperType === 'सामान / स्टोर आपूर्ति' ||
     order.orderNumber?.startsWith('PRD');
   const isCompleted = order.status === 'completed' || order.stage === 'सम्पन्न';
-  const billAdded = Boolean(order.billAdded);
+  const billAdded = orderBillStatus?.status === 'added';
 
   return (
     <div className="space-y-5 print:space-y-3">
@@ -429,15 +437,19 @@ export function JobOrderDetailPage() {
                   </button>
                   {billMenuOpen && (
                     <div role="menu" className="absolute left-0 top-full z-30 mt-1.5 w-56 rounded-xl border border-stone-200 bg-white p-2 shadow-lg">
-                      <button type="button" role="menuitemradio" aria-checked={billAdded} disabled={!hasPermission('accounting.invoice.create') || updateBillStatus.isPending} onClick={() => { setBillMenuOpen(false); updateBillStatus.mutate(true); }} className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${billAdded ? 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100' : 'text-stone-700 hover:bg-stone-50'}`}>
-                        <CheckCircle2 size={19} className="shrink-0 fill-emerald-600 text-white" />
+                      <button type="button" role="menuitemradio" aria-checked={billAdded} disabled={!hasPermission('accounting.invoice.create') || updateBillStatus.isPending} onClick={() => { setBillMenuOpen(false); updateBillStatus.mutate('added'); }} className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${billAdded ? 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100' : 'text-stone-700 hover:bg-stone-50'}`}>
+                        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-white">
+                          <Check size={16} strokeWidth={3} />
+                        </span>
                         <span>Added Bill</span>
-                        {billAdded && <span className="ml-auto text-emerald-700">✓</span>}
+                        {billAdded && <span className="ml-auto text-base font-bold text-emerald-700">✓</span>}
                       </button>
-                      <button type="button" role="menuitemradio" aria-checked={!billAdded} disabled={!hasPermission('accounting.invoice.create') || updateBillStatus.isPending} onClick={() => { setBillMenuOpen(false); updateBillStatus.mutate(false); }} className={`mt-1 flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${!billAdded ? 'bg-rose-50 text-rose-800 hover:bg-rose-100' : 'text-stone-700 hover:bg-stone-50'}`}>
-                        <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-rose-500 text-xs font-black text-white">✕</span>
+                      <button type="button" role="menuitemradio" aria-checked={!billAdded} disabled={!hasPermission('accounting.invoice.create') || updateBillStatus.isPending} onClick={() => { setBillMenuOpen(false); updateBillStatus.mutate('not_added'); }} className={`mt-1 flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${!billAdded ? 'bg-rose-50 text-rose-800 hover:bg-rose-100' : 'text-stone-700 hover:bg-stone-50'}`}>
+                        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-rose-500 text-white">
+                          <X size={16} strokeWidth={3} />
+                        </span>
                         <span>Not Added</span>
-                        {!billAdded && <span className="ml-auto text-rose-700">✕</span>}
+                        {!billAdded && <span className="ml-auto text-base font-bold text-rose-700">✕</span>}
                       </button>
                       {updateBillStatus.isPending && <p className="px-3 pt-2 text-[11px] text-stone-500">स्थिति सुरक्षित हुँदैछ...</p>}
                       {updateBillStatus.isError && <p role="alert" className="px-3 pt-2 text-[11px] text-rose-700">{updateBillStatus.error.message || 'स्थिति सुरक्षित गर्न सकिएन।'}</p>}
@@ -448,12 +460,18 @@ export function JobOrderDetailPage() {
               <div className="flex items-center gap-3 sm:justify-end" aria-live="polite">
                 <span className="text-base font-medium text-stone-700">स्थिति (Status):</span>
                 {billAdded ? (
-                  <span className="inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm font-bold text-emerald-700" title="बिल संलग्न छ">
-                    <CheckCircle2 size={20} className="fill-emerald-600 text-white" /> Added
+                  <span className="inline-flex items-center gap-2.5 rounded-full border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm font-bold text-emerald-700" title="बिल संलग्न छ">
+                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-white">
+                      <Check size={14} strokeWidth={3} />
+                    </span>
+                    Added
                   </span>
                 ) : (
-                  <span className="inline-flex items-center gap-2 rounded-full border border-rose-200 bg-rose-50 px-4 py-2 text-sm font-bold text-rose-700" title="बिल संलग्न छैन">
-                    <span className="flex h-5 w-5 items-center justify-center rounded-full bg-rose-500 text-xs font-black text-white">✕</span> Not Added
+                  <span className="inline-flex items-center gap-2.5 rounded-full border border-rose-200 bg-rose-50 px-4 py-2 text-sm font-bold text-rose-700" title="बिल संलग्न छैन">
+                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-rose-500 text-white">
+                      <X size={14} strokeWidth={3} />
+                    </span>
+                    Not Added
                   </span>
                 )}
               </div>

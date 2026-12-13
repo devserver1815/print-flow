@@ -36,9 +36,24 @@ export class PrintOpsController {
     }
   }
 
+  async getOrderBillStatus(req: Request, res: Response) {
+    try {
+      const status = await printOpsService.getOrderBillStatus(req.params.id);
+      return sendSuccess(res, status, 'बिलको स्थिति प्राप्त भयो');
+    } catch (error: any) {
+      return sendError(res, error.message || 'बिलको स्थिति प्राप्त गर्न सकिएन', 400, error);
+    }
+  }
+
   async updateOrderBillStatus(req: Request, res: Response) {
     try {
-      const updated = await printOpsService.updateOrderBillStatus(req.params.id, req.body?.billAdded, req.user);
+      const input =
+        req.body?.status !== undefined
+          ? { status: req.body.status }
+          : req.body?.billStatus !== undefined
+            ? { billStatus: req.body.billStatus }
+            : req.body?.billAdded;
+      const updated = await printOpsService.updateOrderBillStatus(req.params.id, input, req.user);
       return sendSuccess(res, updated, 'बिलको स्थिति सुरक्षित भयो');
     } catch (error: any) {
       return sendError(res, error.message || 'बिलको स्थिति सुरक्षित गर्न सकिएन', 400, error);

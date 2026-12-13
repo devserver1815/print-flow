@@ -12,6 +12,7 @@ import { JobOrderEntity, JobOrderStage } from './job-order.entity';
 import { OrderActivityEntity, OrderActivityType } from './order-activity.entity';
 import { OrderEditLogEntity, OrderFieldChange } from './order-edit-log.entity';
 import { DispatchOrderEntity } from './dispatch-order.entity';
+import { OrderBillStatusEntity, OrderBillStatusValue } from './order-bill-status.entity';
 import { CompanyEntity } from '../settings/company.entity';
 
 const isValidUuid = (value?: string): boolean =>
@@ -165,17 +166,92 @@ export class PrintOpsService {
     return order;
   }
 
-  async updateOrderBillStatus(orderId: string, billAdded: boolean, user?: AuthUser): Promise<JobOrderEntity> {
+  async getOrderBillStatus(orderId: string): Promise<{
+    id: string | null;
+    orderId: string;
+    status: OrderBillStatusValue;
+    billAdded: boolean;
+    exists: boolean;
+    updatedAt: Date | null;
+  }> {
+    requireDatabase();
+    if (!isValidUuid(orderId)) throw new Error('Invalid order ID');
+    const record = await AppDataSource.getRepository(OrderBillStatusEntity).findOne({
+      where: { orderId },
+    });
+    if (!record) {
+      return {
+        id: null,
+        orderId,
+        status: 'not_added',
+        billAdded: false,
+        exists: false,
+        updatedAt: null,
+      };
+    }
+    return {
+      id: record.id,
+      orderId: record.orderId,
+      status: record.status,
+      billAdded: record.status === 'added',
+      exists: true,
+      updatedAt: record.updatedAt,
+    };
+  }
+
+  async updateOrderBillStatus(
+    orderId: string,
+    input: boolean | { status?: string; billStatus?: string; billAdded?: boolean },
+    user?: AuthUser
+  ): Promise<{
+    id: string;
+    orderId: string;
+    status: OrderBillStatusValue;
+    billAdded: boolean;
+    exists: boolean;
+    updatedAt: Date | null;
+  }> {
     requireDatabase();
     if (!isValidUuid(orderId)) throw new Error('Invalid order ID');
     requireUser(user);
-    if (typeof billAdded !== 'boolean') throw new Error('बिलको स्थिति चयन गर्नुहोस्');
+
+    let status: OrderBillStatusValue;
+    if (typeof input === 'boolean') {
+      status = input ? 'added' : 'not_added';
+    } else if (input?.status === 'added' || input?.status === 'not_added') {
+      status = input.status;
+    } else if (input?.billStatus === 'added' || input?.billStatus === 'not_added') {
+      status = input.billStatus;
+    } else if (typeof input?.billAdded === 'boolean') {
+      status = input.billAdded ? 'added' : 'not_added';
+    } else {
+      throw new Error('बिलको स्थिति added वा not_added हुनुपर्छ');
+    }
+
     return AppDataSource.transaction(async (manager) => {
-      const repository = manager.getRepository(JobOrderEntity);
-      const order = await repository.findOne({ where: { id: orderId }, lock: { mode: 'pessimistic_write' } });
+      const order = await manager.getRepository(JobOrderEntity).findOne({ where: { id: orderId } });
       if (!order) throw new Error('अर्डर फेला परेन');
-      order.billAdded = billAdded;
-      return repository.save(order);
+
+      const rows = await manager.query(
+        `INSERT INTO "order_bill_status" ("order_id", "status", "updated_at")
+         VALUES ($1, $2, NOW())
+         ON CONFLICT ("order_id")
+         DO UPDATE SET
+           "status" = EXCLUDED."status",
+           "updated_at" = NOW()
+         RETURNING "id", "order_id", "status", "updated_at";`,
+        [orderId, status]
+      );
+
+      const saved = rows[0];
+      return {
+        id: saved.id,
+        orderId: saved.order_id,
+        status: saved.status,
+        billAdded: saved.status === 'added',
+        exists: true,
+        updatedAt: saved.updated_at,
+      };
     });
   }
 
@@ -953,9 +1029,8 @@ export class PrintOpsService {
       const todayBs = ADToBS(new Date().toISOString().slice(0, 10));
       const dispatchDate = payload.dispatchDate?.trim() || todayBs;
       const createdByName = payload.createdByName?.trim() || actor.name || 'प्रशासक';
-      const toName = payload.toName?.trim() || order.customerName || 'ग्राहक';
-      if (!dispatchDate || !createdByName || !toName) {
-        throw new Error('मिति, जारी गर्ने व्यक्ति र प्राप्तकर्ता विवरण आवश्यक छन्');
+      if (!dispatchDate || !createdByName) {
+        throw new Error('मिति र जारी गर्ने व्यक्ति आवश्यक छन्');
       }
       const dispatchItems = payload.items && payload.items.length > 0 ? payload.items : [{
         sn: 1,
@@ -1056,9 +1131,7 @@ export class PrintOpsService {
         if (emp) createdByUserId = emp.id;
       }
 
-      const { draftId: _draftId, ...dispatchPayload } = payload;
       const dispatchFields: Partial<DispatchOrderEntity> = {
-        ...dispatchPayload,
         orderId: order.id,
         companyId: selectedCompany?.id || payload.companyId || null,
         chalaniSeq,
@@ -1066,17 +1139,15 @@ export class PrintOpsService {
         dispatchDate,
         createdByUserId,
         createdByName,
+        transportMode: payload.transportMode || 'सडक (Road)',
+        vehicleNumber: payload.vehicleNumber ?? null,
+        driverName: payload.driverName ?? null,
+        driverPhone: payload.driverPhone ?? null,
+        notes: payload.notes ?? null,
+        receiverSignatureName: payload.receiverSignatureName ?? null,
+        authorizedSignatureName: payload.authorizedSignatureName || selectedCompany?.authorizedSignatoryName || actor.name || 'अधिकारिक प्रतिनिधि',
         totalQuantity,
         status: 'issued',
-        fromName: payload.fromName || selectedCompany?.name || 'प्रिन्टफ्लो डिजिटल प्रेस',
-        fromPan: payload.fromPan || selectedCompany?.pan || selectedCompany?.vat || '६००००००००',
-        fromAddress: payload.fromAddress || selectedCompany?.address || 'काठमाडौं, नेपाल',
-        fromDispatchFrom: payload.fromDispatchFrom || selectedCompany?.dispatchFrom || 'मुख्य शाखा',
-        authorizedSignatureName: payload.authorizedSignatureName || selectedCompany?.authorizedSignatoryName || actor.name || 'अधिकारिक प्रतिनिधि',
-        toName,
-        toPan: payload.toPan || '',
-        toAddress: payload.toAddress || '',
-        toShipTo: payload.toShipTo || payload.toAddress || '',
         items: dispatchItems,
       };
       const dispatch = existingDraft
@@ -1148,7 +1219,7 @@ export class PrintOpsService {
     if (!order) {
       return AppDataSource.getRepository(DispatchOrderEntity).find({
         where: { orderId, status: Not('draft') },
-        relations: ['order'],
+        relations: ['order', 'company'],
         order: { createdAt: 'DESC' },
       });
     }
@@ -1159,7 +1230,7 @@ export class PrintOpsService {
 
     return AppDataSource.getRepository(DispatchOrderEntity).find({
       where: { orderId: In(allIds), status: Not('draft') },
-      relations: ['order'],
+      relations: ['order', 'company'],
       order: { createdAt: 'DESC' },
     });
   }
@@ -1168,6 +1239,7 @@ export class PrintOpsService {
     requireDatabase();
     return AppDataSource.getRepository(DispatchOrderEntity).findOne({
       where: { orderId, status: 'draft' },
+      relations: ['company'],
       order: { updatedAt: 'DESC' },
     });
   }
@@ -1243,7 +1315,6 @@ export class PrintOpsService {
         if (employee) createdByUserId = employee.id;
       }
       const draftFields: Partial<DispatchOrderEntity> = {
-        ...payload,
         orderId: order.id,
         companyId: selectedCompanyId,
         dispatchNumber: existingDraft?.dispatchNumber || `DRAFT-${crypto.randomUUID()}`,
@@ -1251,7 +1322,13 @@ export class PrintOpsService {
         dispatchDate: payload.dispatchDate || todayBs,
         createdByUserId,
         createdByName: payload.createdByName || actor.name || 'प्रशासक',
-        toName: payload.toName || order.customerName || 'ग्राहक',
+        transportMode: payload.transportMode || 'सडक (Road)',
+        vehicleNumber: payload.vehicleNumber ?? null,
+        driverName: payload.driverName ?? null,
+        driverPhone: payload.driverPhone ?? null,
+        notes: payload.notes ?? null,
+        receiverSignatureName: payload.receiverSignatureName ?? null,
+        authorizedSignatureName: payload.authorizedSignatureName ?? null,
         items,
         totalQuantity,
         status: 'draft',
@@ -1267,7 +1344,7 @@ export class PrintOpsService {
     requireDatabase();
     return AppDataSource.getRepository(DispatchOrderEntity).findOne({
       where: { id },
-      relations: ['order'],
+      relations: ['order', 'company'],
     });
   }
 
@@ -1292,7 +1369,16 @@ export class PrintOpsService {
       const existing = await dispatchRepo.findOne({ where: { id }, lock: { mode: 'pessimistic_write' } });
       if (!existing) throw new Error('Dispatch order not found');
 
-      Object.assign(existing, payload);
+      const allowedFields = [
+        'dispatchDate', 'companyId', 'transportMode', 'vehicleNumber',
+        'driverName', 'driverPhone', 'notes', 'receiverSignatureName',
+        'authorizedSignatureName', 'status',
+      ] as const;
+      for (const key of allowedFields) {
+        if ((payload as any)[key] !== undefined) {
+          (existing as any)[key] = (payload as any)[key];
+        }
+      }
       if (payload.items !== undefined || payload.totalQuantity !== undefined) {
         const updatedItems = payload.items ?? existing.items ?? [];
         const itemQuantities = updatedItems.map((item) => Number(item.quantity));

@@ -7,6 +7,7 @@ const router = Router();
 // Order routes
 router.get('/orders', (req, res) => printOpsController.getOrders(req, res));
 router.get('/orders/:id', (req, res) => printOpsController.getOrderById(req, res));
+router.get('/orders/:id/bill-status', (req, res) => printOpsController.getOrderBillStatus(req, res));
 router.patch('/orders/:id/bill-status', requirePermission('accounting.invoice.create'), (req, res) => printOpsController.updateOrderBillStatus(req, res));
 router.put('/orders/:id', (req, res) => printOpsController.updateOrder(req, res));
 router.patch('/orders/:id', (req, res) => printOpsController.updateOrder(req, res));

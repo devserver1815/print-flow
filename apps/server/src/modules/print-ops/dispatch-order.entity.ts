@@ -55,21 +55,6 @@ export class DispatchOrderEntity extends BaseEntity {
   @Column({ type: 'varchar', length: 64, name: 'transport_mode', default: 'सडक (Road)' })
   transportMode: string;
 
-  @Column({ type: 'varchar', length: 64, name: 'approx_distance', nullable: true })
-  approxDistance?: string | null;
-
-  @Column({ type: 'varchar', length: 64, name: 'transaction_type', default: 'सामान आपूर्ति (Supply)' })
-  transactionType: string;
-
-  @Column({ type: 'varchar', length: 120, name: 'document_details', nullable: true })
-  documentDetails?: string | null;
-
-  @Column({ type: 'varchar', length: 160, name: 'transport_id_name', nullable: true })
-  transportIdName?: string | null;
-
-  @Column({ type: 'varchar', length: 64, name: 'transport_doc_no', nullable: true })
-  transportDocNo?: string | null;
-
   @Column({ type: 'varchar', length: 64, name: 'vehicle_number', nullable: true })
   vehicleNumber?: string | null;
 
@@ -78,30 +63,6 @@ export class DispatchOrderEntity extends BaseEntity {
 
   @Column({ type: 'varchar', length: 64, name: 'driver_phone', nullable: true })
   driverPhone?: string | null;
-
-  @Column({ type: 'varchar', length: 160, name: 'from_name', default: 'प्रिन्टफ्लो डिजिटल प्रेस' })
-  fromName: string;
-
-  @Column({ type: 'varchar', length: 64, name: 'from_pan', default: '६००००००००' })
-  fromPan: string;
-
-  @Column({ type: 'text', name: 'from_address', default: 'काठमाडौं, नेपाल' })
-  fromAddress: string;
-
-  @Column({ type: 'varchar', length: 160, name: 'from_dispatch_from', default: 'मुख्य शाखा' })
-  fromDispatchFrom: string;
-
-  @Column({ type: 'varchar', length: 160, name: 'to_name' })
-  toName: string;
-
-  @Column({ type: 'varchar', length: 64, name: 'to_pan', nullable: true })
-  toPan?: string | null;
-
-  @Column({ type: 'text', name: 'to_address', nullable: true })
-  toAddress?: string | null;
-
-  @Column({ type: 'text', name: 'to_ship_to', nullable: true })
-  toShipTo?: string | null;
 
   @Column({ type: 'jsonb', name: 'items', default: () => "'[]'::jsonb" })
   items: DispatchItemRecord[];

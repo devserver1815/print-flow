@@ -120,7 +120,4 @@ export class JobOrderEntity extends BaseEntity {
 
   @Column({ type: 'text', nullable: true })
   notes?: string;
-
-  @Column({ type: 'boolean', name: 'bill_added', default: false })
-  billAdded: boolean;
 }

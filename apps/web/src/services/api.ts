@@ -198,7 +198,6 @@ export interface JobOrder {
   companyId?: string | null;
   company?: Company | null;
   notes?: string;
-  billAdded?: boolean;
   createdAt: string;
 }
 
@@ -243,26 +242,14 @@ export interface DispatchOrder {
   dispatchNumber: string;
   dispatchDate: string;
   companyId?: string | null;
+  company?: Company | null;
   chalaniSeq?: number | null;
   createdByUserId?: string | null;
   createdByName: string;
   transportMode?: string;
-  approxDistance?: string;
-  transactionType?: string;
-  documentDetails?: string;
-  transportIdName?: string;
-  transportDocNo?: string;
   vehicleNumber?: string;
   driverName?: string;
   driverPhone?: string;
-  fromName: string;
-  fromPan?: string;
-  fromAddress?: string;
-  fromDispatchFrom?: string;
-  toName: string;
-  toPan?: string;
-  toAddress?: string;
-  toShipTo?: string;
   items: DispatchItem[];
   totalQuantity: number;
   notes?: string;
@@ -271,6 +258,15 @@ export interface DispatchOrder {
   status: string;
   createdAt: string;
   updatedAt?: string;
+}
+
+export interface OrderBillStatus {
+  id: string | null;
+  orderId: string;
+  status: 'added' | 'not_added';
+  billAdded: boolean;
+  exists: boolean;
+  updatedAt?: string | null;
 }
 
 export interface OrderActivity {
@@ -560,10 +556,12 @@ export const api = {
   // Orders
   getOrders: () => fetchJson<JobOrder[]>(`${BASE_URL}/print-ops/orders`),
   getOrderById: (id: string) => fetchJson<JobOrder>(`${BASE_URL}/print-ops/orders/${id}`),
-  updateOrderBillStatus: (id: string, billAdded: boolean) =>
-    fetchJson<JobOrder>(`${BASE_URL}/print-ops/orders/${id}/bill-status`, {
+  getOrderBillStatus: (id: string) =>
+    fetchJson<OrderBillStatus>(`${BASE_URL}/print-ops/orders/${id}/bill-status`),
+  updateOrderBillStatus: (id: string, status: 'added' | 'not_added') =>
+    fetchJson<OrderBillStatus>(`${BASE_URL}/print-ops/orders/${id}/bill-status`, {
       method: 'PATCH',
-      body: JSON.stringify({ billAdded }),
+      body: JSON.stringify({ status }),
     }),
   getOrderByNumberOrCode: (idOrNumber: string) =>
     fetchJson<JobOrder>(`${BASE_URL}/print-ops/orders/${encodeURIComponent(idOrNumber)}`),

@@ -125,47 +125,11 @@ export const DispatchBillModal: React.FC<DispatchBillModalProps> = ({
   const [createdByName, setCreatedByName] = useState(
     existingDispatch?.createdByName || user?.nameNepali || 'प्रशासक'
   );
-  const [validUpto, setValidUpto] = useState(
-    existingDispatch?.notes || order.deliveryDate ? toNepaliDigits(order.deliveryDate || '') : todayBs
-  );
   const [remarks, setRemarks] = useState(existingDispatch?.notes || '');
   const latestRemarks = useRef(existingDispatch?.notes || '');
   const [transportMode, setTransportMode] = useState(existingDispatch?.transportMode || 'सडक (Road)');
-  const [approxDistance, setApproxDistance] = useState(existingDispatch?.approxDistance || '५ कि.मि.');
-  const [transactionType, setTransactionType] = useState(
-    existingDispatch?.transactionType || 'सामान आपूर्ति (Supply)'
-  );
-  const [documentDetails, setDocumentDetails] = useState(
-    existingDispatch?.documentDetails || `अर्डर नं: ${order.orderNumber}`
-  );
 
-  // From Address
-  const [fromName, setFromName] = useState(existingDispatch?.fromName || 'प्रिन्टफ्लो डिजिटल प्रेस');
-  const [fromPan, setFromPan] = useState(existingDispatch?.fromPan || '६००००००००');
-  const [fromAddress, setFromAddress] = useState(existingDispatch?.fromAddress || 'काठमाडौं, नेपाल');
-  const [fromDispatchFrom, setFromDispatchFrom] = useState(
-    existingDispatch?.fromDispatchFrom || 'मुख्य शाखा, काठमाडौं'
-  );
-
-  // To Address
-  const [toName, setToName] = useState(
-    existingDispatch?.toName || order.customerName || order.customer?.companyName || ''
-  );
-  const [toPan, setToPan] = useState(existingDispatch?.toPan || order.customer?.pan || '');
-  const [toAddress, setToAddress] = useState(
-    existingDispatch?.toAddress || order.customer?.address || 'काठमाडौं'
-  );
-  const [toShipTo, setToShipTo] = useState(
-    existingDispatch?.toShipTo || order.customer?.address || 'काठमाडौं'
-  );
-
-  // Transportation & Vehicle Details
-  const [transportIdName, setTransportIdName] = useState(
-    existingDispatch?.transportIdName || 'स्थानीय ढुवानी'
-  );
-  const [transportDocNo, setTransportDocNo] = useState(
-    existingDispatch?.transportDocNo || order.orderNumber
-  );
+  // Vehicle Details
   const [vehicleNumber, setVehicleNumber] = useState(existingDispatch?.vehicleNumber || '');
   const [driverName, setDriverName] = useState(existingDispatch?.driverName || '');
   const [driverPhone, setDriverPhone] = useState(existingDispatch?.driverPhone || '');
@@ -278,10 +242,6 @@ export const DispatchBillModal: React.FC<DispatchBillModalProps> = ({
       const def = companies.find((c) => c.isDefault) || companies[0];
       if (def) {
         setSelectedCompanyId(def.id);
-        setFromName(def.name);
-        setFromPan(def.pan || def.vat || '');
-        setFromAddress(def.address || '');
-        setFromDispatchFrom(def.dispatchFrom || '');
         if (def.authorizedSignatoryName && (!user?.nameNepali || user.nameNepali === 'प्रशासक')) {
           setAuthorizedSignatureName(def.authorizedSignatoryName);
         }
@@ -292,10 +252,6 @@ export const DispatchBillModal: React.FC<DispatchBillModalProps> = ({
   // Fallback to legacy companyInfo if companies list is empty
   useEffect(() => {
     if (!isDispatched && companies.length === 0 && companyInfo) {
-      if (companyInfo.company_name) setFromName(companyInfo.company_name);
-      if (companyInfo.pan) setFromPan(companyInfo.pan);
-      if (companyInfo.address) setFromAddress(companyInfo.address);
-      if (companyInfo.dispatch_from) setFromDispatchFrom(companyInfo.dispatch_from);
       if (companyInfo.authorized_signatory_name && (!user?.nameNepali || user.nameNepali === 'प्रशासक')) {
         setAuthorizedSignatureName(companyInfo.authorized_signatory_name);
       }
@@ -306,15 +262,20 @@ export const DispatchBillModal: React.FC<DispatchBillModalProps> = ({
     setSelectedCompanyId(companyId);
     const comp = companies.find((c) => c.id === companyId);
     if (comp) {
-      setFromName(comp.name);
-      setFromPan(comp.pan || comp.vat || '');
-      setFromAddress(comp.address || '');
-      setFromDispatchFrom(comp.dispatchFrom || '');
       if (comp.authorizedSignatoryName && (!user?.nameNepali || user.nameNepali === 'प्रशासक')) {
         setAuthorizedSignatureName(comp.authorizedSignatoryName);
       }
     }
   };
+
+  const selectedCompany =
+    companies.find((company) => company.id === selectedCompanyId) ||
+    existingDispatch?.company ||
+    null;
+  const displayCompanyName =
+    selectedCompany?.name || companyInfo?.company_name || 'प्रिन्टफ्लो डिजिटल प्रेस';
+  const displayCompanyPan =
+    selectedCompany?.pan || selectedCompany?.vat || companyInfo?.pan || '';
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -375,7 +336,6 @@ export const DispatchBillModal: React.FC<DispatchBillModalProps> = ({
               companyId: selectedCompanyId || undefined,
               dispatchDate,
               createdByName,
-              toName,
               notes: latestRemarks.current,
               items: quantityItems,
               totalQuantity: quantity,
@@ -514,8 +474,8 @@ export const DispatchBillModal: React.FC<DispatchBillModalProps> = ({
       const remainingBefore = Math.max(0, originalQuantity - previouslyDispatched);
       if (quantity > originalQuantity) throw new Error(`चलानी परिमाण मूल अर्डर परिमाण ${originalQuantity} भन्दा बढी हुन सक्दैन।`);
       if (quantity > remainingBefore) throw new Error(`चलानी परिमाण बाँकी ${remainingBefore} भन्दा बढी हुन सक्दैन।`);
-      if (!dispatchDate.trim() || !createdByName.trim() || !toName.trim()) {
-        throw new Error('मिति, जारी गर्ने व्यक्ति र प्राप्तकर्ता विवरण भर्नुहोस्।');
+      if (!dispatchDate.trim() || !createdByName.trim()) {
+        throw new Error('मिति र जारी गर्ने व्यक्ति विवरण भर्नुहोस्।');
       }
       const dispatchItems = buildItemsForQuantity(latestItems.current, quantity);
       if (dispatchItems.some((item) => !String(item.product || '').trim() || !Number.isFinite(Number(item.quantity)) || Number(item.quantity) <= 0)) {
@@ -536,19 +496,6 @@ export const DispatchBillModal: React.FC<DispatchBillModalProps> = ({
         dispatchDate,
         createdByName,
         transportMode,
-        approxDistance,
-        transactionType,
-        documentDetails,
-        fromName,
-        fromPan,
-        fromAddress,
-        fromDispatchFrom,
-        toName,
-        toPan,
-        toAddress,
-        toShipTo,
-        transportIdName,
-        transportDocNo,
         vehicleNumber,
         driverName,
         driverPhone,
@@ -773,7 +720,7 @@ export const DispatchBillModal: React.FC<DispatchBillModalProps> = ({
               variant="primary"
               size="sm"
               onClick={handleDispatch}
-              disabled={isSaving || quantitySaveStatus === 'saving' || draftLoading || dispatchesLoading || dispatchesFetching || dispatchesError || parsePositiveQuantity(dispatchQuantity) === null || Number(dispatchQuantity) > orderQuantity || Number(dispatchQuantity) > remainingQuantity || !dispatchDate.trim() || !createdByName.trim() || !toName.trim() || items.length === 0}
+              disabled={isSaving || quantitySaveStatus === 'saving' || draftLoading || dispatchesLoading || dispatchesFetching || dispatchesError || parsePositiveQuantity(dispatchQuantity) === null || Number(dispatchQuantity) > orderQuantity || Number(dispatchQuantity) > remainingQuantity || !dispatchDate.trim() || !createdByName.trim() || items.length === 0}
               className="bg-emerald-700 hover:bg-emerald-800 text-white font-bold border-0 shadow-md"
               icon={isSaving ? <Loader2 size={14} className="animate-spin" /> : <CheckCircle2 size={14} />}
               title={
@@ -862,12 +809,12 @@ export const DispatchBillModal: React.FC<DispatchBillModalProps> = ({
                   ))}
                 </select>
                 <div className="hidden print:block text-sm font-bold text-stone-700">
-                  {companies.find((company) => company.id === selectedCompanyId)?.name || fromName}
+                  {displayCompanyName}
                 </div>
               </>
             ) : (
               <div className="text-sm font-bold text-stone-700">
-                {fromName || companyInfo?.company_name || 'प्रिन्टफ्लो डिजिटल प्रेस'}
+                {displayCompanyName}
               </div>
             )}
             <h1 className="mt-1 text-2xl font-black tracking-tight text-blue-900 print:text-black">
@@ -899,9 +846,9 @@ export const DispatchBillModal: React.FC<DispatchBillModalProps> = ({
             <p className="text-[11px] text-stone-600 mt-0.5">
               मिति: <span className="font-mono font-semibold">{toNepaliDigits(dispatchDate)}</span>
             </p>
-            {(fromPan || companyInfo?.pan) && (
+            {displayCompanyPan && (
               <p className="text-[10px] text-stone-600 mt-0.5 font-mono">
-                प्यान नं.: <span className="font-bold text-stone-900">{fromPan || companyInfo?.pan}</span>
+                प्यान नं.: <span className="font-bold text-stone-900">{displayCompanyPan}</span>
               </p>
             )}
             </div>
@@ -1246,7 +1193,7 @@ export const DispatchBillModal: React.FC<DispatchBillModalProps> = ({
                   />
                 )}
               </div>
-              <div className="text-[10px] text-stone-500 font-semibold">{fromName || companyInfo?.company_name}</div>
+              <div className="text-[10px] text-stone-500 font-semibold">{displayCompanyName}</div>
             </div>
           </div>
         </div>

@@ -20,6 +20,7 @@ import { ModulePermissionEntity } from '../modules/settings/module-permission.en
 import { DraftedListEntity } from '../modules/print-ops/drafted-list.entity';
 import { OrderEditLogEntity } from '../modules/print-ops/order-edit-log.entity';
 import { DispatchOrderEntity } from '../modules/print-ops/dispatch-order.entity';
+import { OrderBillStatusEntity } from '../modules/print-ops/order-bill-status.entity';
 import {
   CompanyEntity,
   CompanyMetadataEntity,
@@ -58,6 +59,7 @@ export const dataSourceOptions: DataSourceOptions = {
     ModulePermissionEntity,
     DraftedListEntity,
     DispatchOrderEntity,
+    OrderBillStatusEntity,
     CompanyEntity,
     CompanyMetadataEntity,
     CompanyChalaniSequenceEntity,
