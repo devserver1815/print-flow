@@ -214,6 +214,7 @@ export interface Company {
   email?: string | null;
   website?: string | null;
   authorizedSignatoryName?: string | null;
+  logo?: string | null;
   dispatchPrefix: string;
   dispatchSuffix: string;
   dispatchSnPad: number;
@@ -671,6 +672,15 @@ export const api = {
     }),
   deleteCompany: (id: string) =>
     fetchJson<{ deleted: boolean }>(`${BASE_URL}/settings/companies/${id}`, {
+      method: 'DELETE',
+    }),
+  uploadCompanyLogo: (id: string, logo: string) =>
+    fetchJson<Company>(`${BASE_URL}/settings/companies/${id}/logo`, {
+      method: 'POST',
+      body: JSON.stringify({ logo }),
+    }),
+  deleteCompanyLogo: (id: string) =>
+    fetchJson<Company>(`${BASE_URL}/settings/companies/${id}/logo`, {
       method: 'DELETE',
     }),
 };

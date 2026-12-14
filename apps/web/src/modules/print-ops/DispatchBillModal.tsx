@@ -144,8 +144,25 @@ export const DispatchBillModal: React.FC<DispatchBillModalProps> = ({
     existingDispatch?.authorizedSignatureName || user?.nameNepali || 'अधिकारिक प्रतिनिधि'
   );
 
+  const padEditableRows = (list: DispatchItem[], minRows = 10): DispatchItem[] => {
+    const result = list.map((it, idx) => ({ ...it, sn: idx + 1 }));
+    if (isReadOnly) return result;
+    while (result.length < minRows) {
+      result.push({
+        sn: result.length + 1,
+        product: '',
+        quantity: '' as any,
+        unit: '',
+        rate: '',
+        amount: '',
+        remarks: '',
+      });
+    }
+    return result;
+  };
+
   // Goods Items
-  const [items, setItems] = useState<DispatchItem[]>(initialItems());
+  const [items, setItems] = useState<DispatchItem[]>(() => padEditableRows(initialItems(), 10));
   const latestItems = useRef<DispatchItem[]>(items);
 
   // Determine order type: Product Order vs Print Order
@@ -159,8 +176,12 @@ export const DispatchBillModal: React.FC<DispatchBillModalProps> = ({
     existingDispatch?.companyId || order.companyId || ''
   );
 
-  // Client selection state
+  // Client selection & editable header fields
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
+  const [clientName, setClientName] = useState<string>('');
+  const [clientAddress, setClientAddress] = useState<string>('');
+  const [clientContact, setClientContact] = useState<string>('');
+  const [clientPan, setClientPan] = useState<string>('');
   const [isClientModalOpen, setIsClientModalOpen] = useState(false);
   const [clientSearchQuery, setClientSearchQuery] = useState('');
 
@@ -216,8 +237,9 @@ export const DispatchBillModal: React.FC<DispatchBillModalProps> = ({
     if (draftLoading || quantityInitialized.current || existingDispatch) return;
     if (dispatchDraft) {
       if (dispatchDraft.items?.length) {
-        latestItems.current = dispatchDraft.items;
-        setItems(dispatchDraft.items);
+        const padded = padEditableRows(dispatchDraft.items, 10);
+        latestItems.current = padded;
+        setItems(padded);
       }
       latestDraftId.current = dispatchDraft.id;
       setRemarks(dispatchDraft.notes || '');
@@ -242,8 +264,9 @@ export const DispatchBillModal: React.FC<DispatchBillModalProps> = ({
         item.quantity = Math.max(0, (Number(item.quantity) || 0) - matchedDispatchQuantity);
       });
     }
-    latestItems.current = startingItems;
-    setItems(startingItems);
+    const paddedStarting = padEditableRows(startingItems, 10);
+    latestItems.current = paddedStarting;
+    setItems(paddedStarting);
     setDispatchQuantity(String(remaining));
     latestQuantity.current = String(remaining);
     quantityInitialized.current = true;
@@ -285,10 +308,27 @@ export const DispatchBillModal: React.FC<DispatchBillModalProps> = ({
     companies.find((company) => company.id === selectedCompanyId) ||
     existingDispatch?.company ||
     null;
-  const displayCompanyName =
-    selectedCompany?.name || companyInfo?.company_name || 'प्रिन्टफ्लो डिजिटल प्रेस';
-  const displayCompanyPan =
-    selectedCompany?.pan || selectedCompany?.vat || companyInfo?.pan || '';
+  const displayCompanyName = selectedCompany
+    ? selectedCompany.name
+    : (companyInfo?.company_name || 'प्रिन्टफ्लो डिजिटल प्रेस');
+  const displayCompanyNameEn = selectedCompany
+    ? (selectedCompany.nameEn || '')
+    : (companyInfo?.company_name_en || '');
+  const displayCompanyAddress = selectedCompany
+    ? (selectedCompany.address || '')
+    : (companyInfo?.address || '');
+  const displayCompanyPan = selectedCompany
+    ? (selectedCompany.pan || selectedCompany.vat || '')
+    : (companyInfo?.pan || '');
+  const displayCompanyPhone = selectedCompany
+    ? (selectedCompany.phone || '')
+    : (companyInfo?.phone || '');
+  const displayCompanyEmail = selectedCompany
+    ? (selectedCompany.email || '')
+    : (companyInfo?.email || '');
+  const displayCompanyLogo = selectedCompany
+    ? (selectedCompany.logo || null)
+    : null;
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -308,7 +348,10 @@ export const DispatchBillModal: React.FC<DispatchBillModalProps> = ({
   const totalQuantity = items.reduce((sum, item) => sum + (Number(item.quantity) || 0), 0);
 
   const buildItemsForQuantity = (source: DispatchItem[], quantity: number): DispatchItem[] => {
-    const sourceItems = source.length ? source : initialItems();
+    const filled = source.filter(
+      (it) => String(it.product || '').trim() !== '' || (Number(it.quantity) || 0) > 0
+    );
+    const sourceItems = filled.length ? filled : initialItems();
     const weights = sourceItems.map((item) => Math.max(0, Number(item.quantity) || 0));
     const weightTotal = weights.reduce((sum, value) => sum + value, 0);
     let allocated = 0;
@@ -361,8 +404,9 @@ export const DispatchBillModal: React.FC<DispatchBillModalProps> = ({
           }
           autosavedRevision.current = revision;
           latestDraftId.current = savedDraft.id;
-          latestItems.current = savedDraft.items;
-          setItems(savedDraft.items);
+          const paddedSaved = padEditableRows(savedDraft.items || [], 10);
+          latestItems.current = paddedSaved;
+          setItems(paddedSaved);
           queryClient.setQueryData(['dispatch-draft', order.id], savedDraft);
           if (revision === autosaveRevision.current) {
             const savedValue = String(savedDraft.totalQuantity);
@@ -434,16 +478,16 @@ export const DispatchBillModal: React.FC<DispatchBillModalProps> = ({
   const handleAddItem = () => {
     setItems((prev) => {
       const next = [
-      ...prev,
-      {
-        sn: prev.length + 1,
-        product: '',
-        quantity: 1,
-        unit: 'थान',
-        rate: '',
-        amount: '',
-        remarks: '',
-      },
+        ...prev,
+        {
+          sn: prev.length + 1,
+          product: '',
+          quantity: '' as any,
+          unit: '',
+          rate: '',
+          amount: '',
+          remarks: '',
+        },
       ];
       latestItems.current = next;
       return next;
@@ -815,8 +859,8 @@ export const DispatchBillModal: React.FC<DispatchBillModalProps> = ({
       <div
         id="dispatch-bill-sheet"
         ref={billRef}
-        style={{ fontFamily: "'Inter', 'Noto Sans Devanagari', sans-serif" }}
-        className={`w-full max-w-[210mm] min-w-[680px] bg-white border-2 border-stone-900 shadow-2xl text-stone-950 text-[11px] leading-[1.4] select-text print:shadow-none print:border-stone-900 print:w-full print:max-w-none print:min-w-0 mb-12 box-border ${isExporting ? 'exporting-bill shadow-none' : ''}`}
+        style={{ fontFamily: "'Inter', sans-serif" }}
+        className={`w-full max-w-[210mm] min-w-[680px] bg-white text-black text-[11px] leading-[1.4] select-text p-[12mm] print:p-[10mm] print:shadow-none print:w-full print:max-w-none print:min-w-0 mb-12 box-border ${isExporting ? 'exporting-bill shadow-none' : 'shadow-2xl border border-stone-300'}`}
       >
         {isExporting && (
           <style>{`
@@ -835,440 +879,332 @@ export const DispatchBillModal: React.FC<DispatchBillModalProps> = ({
             }
           `}</style>
         )}
-        {/* Header Title Bar */}
-        <div className="p-4 border-b-2 border-stone-900">
-          <div className="flex flex-col items-center text-center">
-            {companies.length > 0 && !isExporting ? (
-              <>
+
+        {/* 1. Company Header & Logo */}
+        <div className="flex items-start justify-between gap-4 pb-4">
+          {/* Left Side: Logo + Company Details */}
+          <div className="flex items-start gap-3 min-w-0 flex-1">
+            {displayCompanyLogo && (
+              <div className="w-24 h-16 shrink-0 flex items-center justify-center">
+                <img
+                  src={displayCompanyLogo}
+                  alt={displayCompanyName}
+                  className="max-h-full max-w-full object-contain"
+                />
+              </div>
+            )}
+            <div className="min-w-0 flex-1">
+              {companies.length > 0 && !isReadOnly && !isExporting ? (
                 <select
                   aria-label="Dispatch company"
                   value={selectedCompanyId}
                   onChange={(event) => handleSelectCompany(event.target.value)}
-                  disabled={isReadOnly}
-                  className="no-print w-full max-w-[460px] rounded-md border border-stone-300 bg-stone-100 px-3 py-1.5 text-center text-[14px] font-semibold leading-[1.35] text-stone-800 focus:border-teal-700 focus:outline-none disabled:cursor-default"
+                  className="no-print w-full max-w-[360px] border-b border-dotted border-black bg-transparent py-0 text-[16px] font-semibold leading-[1.25] text-black focus:outline-none cursor-pointer"
                 >
                   {companies.map((company) => (
-                    <option key={company.id} value={company.id}>{company.name}</option>
+                    <option key={company.id} value={company.id}>
+                      {company.name}
+                    </option>
                   ))}
                 </select>
-                <div className="hidden print:block text-[14px] font-semibold leading-[1.35] text-stone-700">
+              ) : (
+                <div className="text-[16px] font-semibold leading-[1.25] text-black">
                   {displayCompanyName}
                 </div>
-              </>
-            ) : (
-              <div className="text-[14px] font-semibold leading-[1.35] text-stone-700">
-                {displayCompanyName}
+              )}
+              {displayCompanyNameEn && (
+                <div className="text-[13px] font-semibold leading-[1.25] text-black mt-0.5">
+                  {displayCompanyNameEn}
+                </div>
+              )}
+              <div className="text-[10.5px] font-normal leading-[1.35] text-black mt-0.5">
+                {displayCompanyAddress && <span>{displayCompanyAddress}</span>}
+                {displayCompanyAddress && displayCompanyPan && <span>, </span>}
+                {displayCompanyPan && <span>PAN: {displayCompanyPan}</span>}
               </div>
-            )}
-            <h1 className="mt-1.5 text-[24px] font-bold leading-[1.2] tracking-normal text-blue-900 print:text-black">
-              चलानी बिल
-            </h1>
+            </div>
           </div>
 
-          <div className="mt-2 flex items-start justify-between gap-4">
-            {/* LEFT SIDE: Chalani Number and Client Information */}
-            <div className="space-y-1 text-left">
-              <div className="flex items-center gap-1 text-[12px] font-semibold leading-[1.4] text-stone-900">
-                <span className="font-semibold">चलानी नं.:</span>
-                {isReadOnly || isExporting ? (
-                  <span className="font-semibold text-stone-950">
-                    {toNepaliDigits(billNumber) || dispatchPreview?.nextNumber || '—'}
-                  </span>
-                ) : (
-                  <input
-                    type="text"
-                    value={billNumber}
-                    onChange={(e) => setBillNumber(e.target.value)}
-                    placeholder={dispatchPreview?.nextNumber || 'स्वचालित {XX {SN} XX}'}
-                    className="font-semibold text-stone-950 bg-transparent border-b border-dashed border-stone-400 print:border-none print:p-0 focus:border-stone-900 focus:outline-none px-1 py-0 text-[12px] leading-[1.4] w-44 hover:border-stone-600 transition-colors"
-                    title="चलानी नम्बर (खाली छोडेमा स्वतः जेनेरेट हुनेछ)"
-                  />
-                )}
-              </div>
-              <div className="text-[11px] leading-[1.4] text-stone-900">
-                <span className="font-semibold">ग्राहकको नाम (Client Name): </span>
-                {isReadOnly ? (
-                  <span className="font-normal text-stone-950">
-                    {order.customerName || '—'}
-                  </span>
-                ) : (
-                  <span
-                    role="button"
-                    tabIndex={0}
-                    onClick={() => {
-                      setClientSearchQuery('');
-                      setIsClientModalOpen(true);
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        setClientSearchQuery('');
-                        setIsClientModalOpen(true);
-                      }
-                    }}
-                    className="cursor-pointer font-normal text-stone-950 hover:text-teal-800 focus:outline-none"
-                    title="ग्राहक छान्न क्लिक गर्नुहोस्"
-                  >
-                    {selectedCustomer
-                      ? selectedCustomer.companyName || selectedCustomer.contactPerson
-                      : '....................................................'}
-                  </span>
-                )}
-              </div>
-              <p className="text-[11px] leading-[1.4] text-stone-900">
-                <span className="font-semibold">ठेगाना (Address): </span>
-                {isReadOnly ? (
-                  <span className="font-normal text-stone-950">
-                    {order.customer?.address || ''}
-                  </span>
-                ) : selectedCustomer ? (
-                  <span className="font-normal text-stone-950">
-                    {selectedCustomer.address || ''}
-                  </span>
-                ) : (
-                  <span
-                    role="button"
-                    tabIndex={0}
-                    onClick={() => {
-                      setClientSearchQuery('');
-                      setIsClientModalOpen(true);
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        setClientSearchQuery('');
-                        setIsClientModalOpen(true);
-                      }
-                    }}
-                    className="cursor-pointer font-normal text-stone-950 hover:text-teal-800 focus:outline-none"
-                    title="ग्राहक छान्न क्लिक गर्नुहोस्"
-                  >
-                    ............................................
-                  </span>
-                )}
-              </p>
+          {/* Right Side: DELIVERY CHALLAN Title + Challan No. */}
+          <div className="shrink-0 text-right">
+            <div className="inline-block bg-black text-white px-4 py-1 text-[13px] font-semibold tracking-wider uppercase">
+              DELIVERY CHALLAN
             </div>
-
-            {/* RIGHT SIDE: Order Information */}
-            <div className="text-right shrink-0 space-y-1">
-              <p className="text-[11px] leading-[1.4] text-stone-900">
-                <span className="font-semibold">अर्डर नं.:</span>{' '}
-                <span className="font-normal text-stone-950">{order.orderNumber}</span>
-              </p>
-              <p className="text-[11px] leading-[1.4] text-stone-900">
-                <span className="font-semibold">मिति:</span>{' '}
-                <span className="font-normal text-stone-950">{toNepaliDigits(dispatchDate)}</span>
-              </p>
-              {displayCompanyPan && (
-                <p className="text-[11px] leading-[1.4] text-stone-900">
-                  <span className="font-semibold">प्यान नं.:</span>{' '}
-                  <span className="font-normal text-stone-950">{displayCompanyPan}</span>
-                </p>
+            <div className="mt-3 flex items-center justify-end gap-1.5 text-[11px] font-normal text-black">
+              <span>Challan No.</span>
+              {isReadOnly || isExporting ? (
+                <span className="border-b border-dotted border-black min-w-[80px] text-left px-1 font-medium">
+                  {billNumber || dispatchPreview?.nextNumber || ''}
+                </span>
+              ) : (
+                <input
+                  type="text"
+                  value={billNumber}
+                  onChange={(e) => setBillNumber(e.target.value)}
+                  placeholder={dispatchPreview?.nextNumber || ''}
+                  className="w-24 border-b border-dotted border-black bg-transparent px-1 py-0 text-[11px] font-medium text-black focus:outline-none"
+                  title="Challan Number (leave blank to auto-generate)"
+                />
               )}
             </div>
           </div>
         </div>
 
-        {/* ------------------------------------------------------------------- */}
-        {/* SECTION 1: Goods Details (Product Order) OR Order Name (Print Order) */}
-        {/* ------------------------------------------------------------------- */}
-        {isProductOrder ? (
-          <div className="border-b-2 border-stone-900">
-            <div className="bg-blue-300 print:bg-stone-200 border-b border-stone-900 px-3 py-1 text-[11px] font-bold leading-[1.35] text-stone-900 uppercase tracking-wide">
-              १. सामग्री विवरण (Goods Details)
+        {/* 2. Client Information Section */}
+        <div className="space-y-1.5 pb-2 text-[11px] text-black">
+          <div className="flex items-baseline gap-4">
+            <div className="flex items-baseline gap-1.5 flex-1 min-w-0">
+              <span className="shrink-0">To :</span>
+              {isReadOnly || isExporting ? (
+                <span className="flex-1 border-b border-dotted border-black px-1 truncate">
+                  {clientName || (isReadOnly ? order.customerName : '') || ''}
+                </span>
+              ) : (
+                <div className="flex-1 flex items-center gap-1 border-b border-dotted border-black min-w-0">
+                  <input
+                    type="text"
+                    value={clientName}
+                    onChange={(e) => setClientName(e.target.value)}
+                    placeholder=""
+                    className="flex-1 min-w-0 bg-transparent px-1 py-0 text-[11px] text-black focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setClientSearchQuery('');
+                      setIsClientModalOpen(true);
+                    }}
+                    className="no-print p-0.5 text-stone-400 hover:text-black cursor-pointer shrink-0"
+                    title="Select existing client"
+                  >
+                    <Search size={12} />
+                  </button>
+                </div>
+              )}
             </div>
+            <div className="flex items-baseline gap-1.5 w-44 shrink-0">
+              <span className="shrink-0">Date:</span>
+              {isReadOnly || isExporting ? (
+                <span className="flex-1 border-b border-dotted border-black px-1">
+                  {dispatchDate}
+                </span>
+              ) : (
+                <input
+                  type="text"
+                  value={dispatchDate}
+                  onChange={(e) => setDispatchDate(e.target.value)}
+                  className="flex-1 min-w-0 border-b border-dotted border-black bg-transparent px-1 py-0 text-[11px] text-black focus:outline-none"
+                />
+              )}
+            </div>
+          </div>
 
-          <table className="w-full border-collapse text-left">
+          <div className="flex items-baseline gap-3">
+            <div className="flex items-baseline gap-1.5 flex-[1.5] min-w-0">
+              <span className="shrink-0">Address:</span>
+              {isReadOnly || isExporting ? (
+                <span className="flex-1 border-b border-dotted border-black px-1 truncate">
+                  {clientAddress || order.customer?.address || ''}
+                </span>
+              ) : (
+                <input
+                  type="text"
+                  value={clientAddress}
+                  onChange={(e) => setClientAddress(e.target.value)}
+                  placeholder=""
+                  className="flex-1 min-w-0 border-b border-dotted border-black bg-transparent px-1 py-0 text-[11px] text-black focus:outline-none"
+                />
+              )}
+            </div>
+            <div className="flex items-baseline gap-1.5 flex-1 min-w-0">
+              <span className="shrink-0">Contact:</span>
+              {isReadOnly || isExporting ? (
+                <span className="flex-1 border-b border-dotted border-black px-1 truncate">
+                  {clientContact || order.customer?.mobile || ''}
+                </span>
+              ) : (
+                <input
+                  type="text"
+                  value={clientContact}
+                  onChange={(e) => setClientContact(e.target.value)}
+                  placeholder=""
+                  className="flex-1 min-w-0 border-b border-dotted border-black bg-transparent px-1 py-0 text-[11px] text-black focus:outline-none"
+                />
+              )}
+            </div>
+            <div className="flex items-baseline gap-1.5 w-40 shrink-0">
+              <span className="shrink-0">PAN No.:</span>
+              {isReadOnly || isExporting ? (
+                <span className="flex-1 border-b border-dotted border-black px-1 truncate">
+                  {clientPan || order.customer?.pan || ''}
+                </span>
+              ) : (
+                <input
+                  type="text"
+                  value={clientPan}
+                  onChange={(e) => setClientPan(e.target.value)}
+                  placeholder=""
+                  className="flex-1 min-w-0 border-b border-dotted border-black bg-transparent px-1 py-0 text-[11px] text-black focus:outline-none"
+                />
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* 3. Delivery Challan Table */}
+        <div className="mb-3">
+          <table className="w-full border-collapse border border-black text-[11px] bg-white">
             <thead>
-              <tr className="border-b border-stone-900 bg-stone-100 text-[11px] font-bold text-stone-900">
-                <th className="p-2 border-r border-stone-900 w-12 text-center">क्र.सं. (SN)</th>
-                <th className="p-2 border-r border-stone-900">Product Name & Desc (सामग्री / विवरण)</th>
-                <th className="p-2 border-r border-stone-900 w-28 text-center">Quantity (परिमाण)</th>
-                <th className="p-2 border-r border-stone-900 w-24 text-center">Taxable / Rate (दर)</th>
-                <th className="p-2 border-r border-stone-900 w-28 text-center">Amount Rs. (रकम)</th>
-                {!isReadOnly && <th className="p-2 w-10 text-center no-print">कार्य</th>}
+              <tr className="border-b border-black bg-white text-black">
+                <th className="border-r border-black px-1.5 py-1.5 w-12 text-center font-normal">
+                  S.N.
+                </th>
+                <th className="border-r border-black px-2 py-1.5 text-center font-normal">
+                  Particulars
+                </th>
+                <th className="border-r border-black px-1.5 py-1.5 w-20 text-center font-normal">
+                  Qty.
+                </th>
+                <th className="border-r border-black px-1.5 py-1.5 w-20 text-center font-normal">
+                  Unit
+                </th>
+                <th className="px-1.5 py-1.5 w-28 text-center font-normal">
+                  Remarks
+                </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-stone-900">
-              {items.map((item, index) => (
-                <tr key={index} className="hover:bg-amber-50/20">
-                  <td className="p-1 border-r border-stone-900 text-center font-mono font-bold bg-stone-50/40 text-stone-700">
-                    {toNepaliDigits(item.sn || index + 1)}
+            <tbody>
+              {items.map((item, index) => {
+                const hasRowContent = Boolean(
+                  String(item.product || '').trim() ||
+                  (item.quantity !== '' && item.quantity !== null && item.quantity !== undefined) ||
+                  String(item.unit || '').trim() ||
+                  String(item.remarks || '').trim()
+                );
+                const rowSerialNumber = hasRowContent
+                  ? items.slice(0, index + 1).filter(
+                      (it) =>
+                        Boolean(
+                          String(it.product || '').trim() ||
+                          (it.quantity !== '' && it.quantity !== null && it.quantity !== undefined) ||
+                          String(it.unit || '').trim() ||
+                          String(it.remarks || '').trim()
+                        )
+                    ).length
+                  : '';
+                return (
+                <tr key={index} className="border-b border-black h-7 group">
+                  <td className="border-r border-black px-1.5 py-0.5 text-center font-normal text-black">
+                    {rowSerialNumber}
                   </td>
-                  <td className="p-1 border-r border-stone-900">
-                    {isReadOnly ? (
-                      <div className="px-1.5 py-1 text-xs font-bold text-stone-950 break-words whitespace-normal leading-normal">
-                        {item.product}
-                      </div>
+                  <td className="border-r border-black px-2 py-0.5 text-black">
+                    {isReadOnly || isExporting ? (
+                      <div className="break-words whitespace-normal">{item.product}</div>
                     ) : (
                       <input
                         type="text"
                         value={item.product}
                         onChange={(e) => handleItemChange(index, 'product', e.target.value)}
-                        placeholder="वस्तुको विवरण..."
-                        className="w-full border-0 bg-transparent px-1.5 py-1 text-xs font-bold text-stone-950 focus:outline-none focus:bg-amber-50 rounded-none"
+                        placeholder=""
+                        className="w-full border-0 bg-transparent py-0 text-[11px] text-black focus:outline-none"
                       />
                     )}
                   </td>
-                  <td className="p-1 border-r border-stone-900">
-                    <div className="flex items-center justify-center gap-1">
+                  <td className="border-r border-black px-1.5 py-0.5 text-center text-black">
+                    {isReadOnly || isExporting ? (
+                      <span>{item.quantity || ''}</span>
+                    ) : (
                       <input
                         type="number"
                         min="0"
                         max={remainingQuantity}
-                        readOnly={isReadOnly}
-                        disabled={isReadOnly || dispatchesLoading || dispatchesFetching || dispatchesError}
+                        disabled={dispatchesLoading || dispatchesFetching || dispatchesError}
                         value={item.quantity}
                         onChange={(e) => handleItemChange(index, 'quantity', e.target.value)}
-                        className="w-16 border-0 bg-transparent px-1 py-1 font-bold text-center text-stone-950 focus:outline-none focus:bg-amber-50 rounded-none disabled:cursor-default"
+                        className="w-full border-0 bg-transparent py-0 text-center text-[11px] text-black focus:outline-none"
                       />
+                    )}
+                  </td>
+                  <td className="border-r border-black px-1.5 py-0.5 text-center text-black">
+                    {isReadOnly || isExporting ? (
+                      <span>{item.unit || ''}</span>
+                    ) : (
                       <input
                         type="text"
-                        readOnly={isReadOnly}
-                        disabled={isReadOnly}
-                        value={item.unit || 'थान'}
+                        value={item.unit || ''}
                         onChange={(e) => handleItemChange(index, 'unit', e.target.value)}
-                        className="w-10 border-0 bg-transparent px-0.5 py-1 text-[10px] text-center text-stone-600 focus:outline-none focus:bg-amber-50 rounded-none disabled:cursor-default"
+                        className="w-full border-0 bg-transparent py-0 text-center text-[11px] text-black focus:outline-none"
                       />
+                    )}
+                  </td>
+                  <td className="px-1.5 py-0.5 text-black">
+                    <div className="flex items-center gap-1">
+                      {isReadOnly || isExporting ? (
+                        <span className="flex-1">{item.remarks || ''}</span>
+                      ) : (
+                        <>
+                          <input
+                            type="text"
+                            value={item.remarks || ''}
+                            onChange={(e) => handleItemChange(index, 'remarks', e.target.value)}
+                            className="w-full border-0 bg-transparent py-0 text-[11px] text-black focus:outline-none"
+                          />
+                          {items.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveItem(index)}
+                              className="no-print opacity-0 group-hover:opacity-100 text-stone-400 hover:text-red-600 cursor-pointer shrink-0"
+                              title="Remove row"
+                            >
+                              <Trash2 size={12} />
+                            </button>
+                          )}
+                        </>
+                      )}
                     </div>
                   </td>
-                  {/* Rate is completely blank as requested */}
-                  <td className="p-1 border-r border-stone-900 bg-stone-50/20">
-                    <input
-                      type="text"
-                      readOnly={isReadOnly}
-                      disabled={isReadOnly}
-                      value={item.rate || ''}
-                      onChange={(e) => handleItemChange(index, 'rate', e.target.value)}
-                      placeholder=""
-                      className="w-full border-0 bg-transparent py-1 text-center focus:outline-none focus:bg-amber-50 rounded-none disabled:cursor-default"
-                    />
-                  </td>
-                  {/* Amount is completely blank as requested */}
-                  <td className="p-1 border-r border-stone-900 bg-stone-50/20">
-                    <input
-                      type="text"
-                      readOnly={isReadOnly}
-                      disabled={isReadOnly}
-                      value={item.amount || ''}
-                      onChange={(e) => handleItemChange(index, 'amount', e.target.value)}
-                      placeholder=""
-                      className="w-full border-0 bg-transparent py-1 text-center focus:outline-none focus:bg-amber-50 rounded-none disabled:cursor-default"
-                    />
-                  </td>
-                  {!isReadOnly && (
-                    <td className="p-1 text-center no-print">
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveItem(index)}
-                        disabled={items.length <= 1}
-                        className="p-1 text-stone-400 hover:text-rose-600 disabled:opacity-20 cursor-pointer transition-colors"
-                        title="पङ्क्ति हटाउनुहोस्"
-                      >
-                        <Trash2 size={13} />
-                      </button>
-                    </td>
-                  )}
                 </tr>
-              ))}
-
-              {/* Merged row with centered add row button just above total row */}
-              {!isReadOnly && (
-                <tr className="no-print border-t border-stone-900 bg-stone-50 hover:bg-stone-100 transition-colors">
-                  <td colSpan={6} className="p-2 text-center">
-                    <button
-                      type="button"
-                      onClick={handleAddItem}
-                      className="w-full sm:w-2/3 md:w-1/2 max-w-xl py-2 px-6 bg-white border border-stone-900 text-stone-900 hover:bg-stone-950 hover:text-white transition-all text-xs font-bold tracking-wide inline-flex items-center justify-center gap-2 rounded-none shadow-xs cursor-pointer"
-                    >
-                      <Plus size={14} />
-                      <span>थप सामग्री पङ्क्ति थप्नुहोस् (Add New Row)</span>
-                    </button>
-                  </td>
-                </tr>
-              )}
+                );
+              })}
+              {/* Blank rows for read-only/print padding when fewer than 10 rows */}
+              {(isReadOnly || isExporting) &&
+                Array.from({ length: Math.max(0, 10 - items.length) }).map((_, emptyIdx) => (
+                  <tr key={`empty-${emptyIdx}`} className="border-b border-black h-7">
+                    <td className="border-r border-black">&nbsp;</td>
+                    <td className="border-r border-black">&nbsp;</td>
+                    <td className="border-r border-black">&nbsp;</td>
+                    <td className="border-r border-black">&nbsp;</td>
+                    <td>&nbsp;</td>
+                  </tr>
+                ))}
             </tbody>
-
-            {/* Total Footer Row */}
-            <tfoot>
-              <tr className="border-t-2 border-stone-900 bg-stone-100 font-bold">
-                <td colSpan={2} className="p-2 border-r border-stone-900 text-right uppercase tracking-wider text-[11px]">
-                  जम्मा परिमाण (Total Shipped Quantity):
-                </td>
-                <td className="p-2 border-r border-stone-900 text-center font-bold text-[12px] leading-[1.4] text-stone-950">
-                  {toNepaliDigits(totalQuantity)}
-                </td>
-                <td className="p-2 border-r border-stone-900 bg-stone-100 text-center text-stone-400 font-normal">
-                  —
-                </td>
-                <td className="p-2 border-r border-stone-900 bg-stone-100 text-center text-stone-400 font-normal">
-                  —
-                </td>
-                {!isReadOnly && <td className="p-2 no-print bg-stone-100"></td>}
-              </tr>
-            </tfoot>
           </table>
-        </div>
-        ) : (
-          <div className="border-b-2 border-stone-900">
-            <div className="bg-blue-300 print:bg-stone-200 border-b border-stone-900 px-3 py-1 text-[11px] font-bold leading-[1.35] text-stone-900 uppercase tracking-wide">
-              १. अर्डरको नाम (Order Name)
+          {!isReadOnly && !isExporting && (
+            <div className="mt-1.5 flex justify-end no-print">
+              <button
+                type="button"
+                onClick={handleAddItem}
+                className="inline-flex items-center gap-1.5 border border-black bg-white px-3 py-1 text-[11px] font-medium text-black hover:bg-stone-100 cursor-pointer"
+              >
+                <Plus size={12} />
+                <span>Add Row</span>
+              </button>
             </div>
-            <div className="p-3 bg-white flex flex-wrap items-center justify-between gap-4">
-              <div>
-                <span className="text-[10px] font-normal leading-[1.35] text-stone-500 block">छपाई अर्डरको नाम / शीर्षक:</span>
-                <div className="text-[11px] font-semibold leading-[1.4] text-stone-950 mt-0.5">
-                  {order.jobTitle}
-                </div>
-              </div>
-              <div className="flex items-center gap-6">
-                <div>
-                  <span className="text-[10px] font-normal leading-[1.35] text-stone-500 block">अर्डर नं.:</span>
-                  <span className="text-[11px] font-semibold leading-[1.4] text-stone-900">{order.orderNumber}</span>
-                </div>
-                <div>
-                  <span className="text-[10px] font-normal leading-[1.35] text-stone-500 block">कागज / माध्यम:</span>
-                  <span className="text-[11px] font-semibold leading-[1.4] text-stone-900">{order.paperType || '—'}</span>
-                </div>
-                <div>
-                  <span className="text-[10px] font-normal leading-[1.35] text-stone-500 block">चलानी परिमाण (Dispatch Quantity):</span>
-                  <span className={`${isExporting ? 'inline' : 'hidden print:inline'} text-[11px] font-semibold leading-[1.4] text-stone-950`}>
-                    {toNepaliDigits(dispatchQuantity || '0')} {order.extraProductionDetails?.measurementUnit || 'थान'}
-                  </span>
-                  {!isExporting && (
-                  <div className="mt-1 flex items-center gap-1.5 no-print">
-                    <input
-                      aria-label="Dispatch quantity"
-                      type="number"
-                      min="1"
-                      max={Math.min(orderQuantity, remainingQuantity)}
-                      step="1"
-                      value={dispatchQuantity}
-                      disabled={isReadOnly || isSaving || dispatchesLoading || dispatchesFetching || dispatchesError || draftLoading}
-                      onChange={(event) => scheduleDispatchQuantityAutosave(event.target.value)}
-                      className="w-20 rounded border border-stone-300 bg-white px-1.5 py-1 text-[11px] font-semibold leading-[1.4] text-stone-950 focus:border-teal-600 focus:outline-none disabled:cursor-default disabled:bg-stone-50"
-                    />
-                    <span className="text-[10px] font-normal leading-[1.35] text-stone-600">{order.extraProductionDetails?.measurementUnit || 'थान'}</span>
-                    <span className={`text-[10px] font-normal leading-[1.35] ${quantitySaveStatus === 'error' ? 'text-rose-600' : 'text-stone-500'}`} aria-live="polite">
-                      {quantitySaveStatus === 'pending' || quantitySaveStatus === 'saving'
-                        ? 'Saving...'
-                        : quantitySaveStatus === 'saved'
-                          ? 'Saved'
-                          : quantitySaveStatus === 'error'
-                            ? quantitySaveError
-                            : ''}
-                    </span>
-                  </div>
-                  )}
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* ------------------------------------------------------------------- */}
-        {/* SECTION 2: Vehicle Details                                          */}
-        {/* ------------------------------------------------------------------- */}
-        <div className="border-b-2 border-stone-900">
-          <div className="bg-blue-300 print:bg-stone-200 border-b border-stone-900 px-3 py-1 text-[11px] font-bold leading-[1.35] text-stone-900 uppercase tracking-wide">
-            २. सवारी साधन विवरण (Vehicle Details)
-          </div>
-          <div className="grid grid-cols-4 divide-x divide-stone-900">
-            <div className="p-2">
-              <span className="text-[10px] font-normal leading-[1.35] text-stone-500 block">Mode:</span>
-              <span className="text-[11px] font-semibold leading-[1.4] text-stone-900">{transportMode}</span>
-            </div>
-            <div className="p-2">
-              <span className="text-[10px] font-normal leading-[1.35] text-stone-500 block">सवारी साधन नं. (Vehicle No):</span>
-              {isReadOnly ? (
-                <div className="text-[11px] font-semibold leading-[1.4] text-stone-950 py-0.5 break-words">
-                  {vehicleNumber || '—'}
-                </div>
-              ) : (
-                <input
-                  type="text"
-                  value={vehicleNumber}
-                  onChange={(e) => setVehicleNumber(e.target.value)}
-                  placeholder="बा २ प ४५६७"
-                  className="w-full text-[11px] font-semibold leading-[1.4] text-stone-950 bg-transparent px-1 py-0.5 border-0 focus:outline-none focus:bg-amber-50 rounded-none"
-                />
-              )}
-            </div>
-            <div className="p-2">
-              <span className="text-[10px] font-normal leading-[1.35] text-stone-500 block">चालक / प्रतिनिधि (Driver):</span>
-              {isReadOnly ? (
-                <div className="text-[11px] font-semibold leading-[1.4] text-stone-950 py-0.5 break-words">
-                  {driverName || '—'}
-                </div>
-              ) : (
-                <input
-                  type="text"
-                  value={driverName}
-                  onChange={(e) => setDriverName(e.target.value)}
-                  placeholder="चालकको नाम"
-                  className="w-full text-[11px] font-semibold leading-[1.4] text-stone-950 bg-transparent px-1 py-0.5 border-0 focus:outline-none focus:bg-amber-50 rounded-none"
-                />
-              )}
-            </div>
-            <div className="p-2">
-              <span className="text-[10px] font-normal leading-[1.35] text-stone-500 block">सम्पर्क नं. (Phone):</span>
-              {isReadOnly ? (
-                <div className="text-[11px] font-semibold leading-[1.4] text-stone-950 py-0.5 break-words">
-                  {driverPhone || '—'}
-                </div>
-              ) : (
-                <input
-                  type="text"
-                  value={driverPhone}
-                  onChange={(e) => setDriverPhone(e.target.value)}
-                  placeholder="९८..."
-                  className="w-full text-[11px] font-semibold leading-[1.4] text-stone-950 bg-transparent px-1 py-0.5 border-0 focus:outline-none focus:bg-amber-50 rounded-none"
-                />
-              )}
-            </div>
-          </div>
-        </div>
-
-        {/* ------------------------------------------------------------------- */}
-        {/* SECTION 3: Remarks                                                   */}
-        <div className="border-b-2 border-stone-900">
-          <div className="bg-blue-300 print:bg-stone-200 border-b border-stone-900 px-3 py-1 text-[11px] font-bold leading-[1.35] text-stone-900 uppercase tracking-wide">
-            ३. कैफियत (Remarks)
-          </div>
-          {isReadOnly || isExporting ? (
-            <div className="min-h-12 whitespace-pre-wrap break-words p-2.5 text-[10.5px] font-normal leading-[1.45] text-stone-900">
-              {remarks || '—'}
-            </div>
-          ) : (
-            <>
-              <textarea
-                aria-label="Dispatch remarks"
-                value={remarks}
-                onChange={(event) => scheduleRemarksAutosave(event.target.value)}
-                rows={2}
-                placeholder="कैफियत लेख्नुहोस्..."
-                className="no-print block min-h-12 w-full resize-y border-0 bg-white p-2.5 text-[10.5px] font-normal leading-[1.45] text-stone-900 focus:outline-none focus:bg-amber-50"
-              />
-              <div className="hidden print:block min-h-12 whitespace-pre-wrap break-words p-2.5 text-[10.5px] font-normal leading-[1.45] text-stone-900">
-                {remarks || '—'}
-              </div>
-            </>
           )}
         </div>
 
-        {/* SECTION 4: Signatures & Authorization                               */}
-        {/* ------------------------------------------------------------------- */}
-        <div className="p-4 grid grid-cols-2 gap-8">
-          {/* Receiver Signature */}
-          <div className="border border-dashed border-stone-400 p-4 rounded-xs bg-stone-50/50 flex flex-col justify-between h-36">
-            <span className="text-[10px] font-semibold leading-[1.35] text-stone-700 uppercase tracking-wider block">
-              बुझिलिनेको दस्तखत (Receiver's Signature)
-            </span>
-            <div className="space-y-1 pt-4 border-t border-stone-400">
-              <div className="flex items-center gap-1 text-[10px] font-normal leading-[1.4]">
-                <span className="text-stone-500">नाम:</span>
-                {isReadOnly ? (
-                  <span className="font-normal text-stone-900 py-0.5 flex-1 break-words">
+        {/* 4. Bottom Signature Section (2-Column Dashed Boxes) */}
+        <div className="grid grid-cols-2 gap-6 pt-2">
+          {/* Left: Receiver's Signature */}
+          <div className="border border-dashed border-stone-400 p-4 flex flex-col justify-between h-36 bg-white">
+            <div className="text-[10px] font-semibold text-stone-700 uppercase tracking-wider">
+              बुझिलिनेको दस्तखत (RECEIVER&apos;S SIGNATURE)
+            </div>
+            <div className="space-y-1 pt-3 border-t border-stone-400">
+              <div className="flex items-center gap-1 text-[10px] font-normal text-stone-700">
+                <span>नाम:</span>
+                {isReadOnly || isExporting ? (
+                  <span className="flex-1 break-words text-black">
                     {receiverSignatureName || '___________________'}
                   </span>
                 ) : (
@@ -1277,27 +1213,31 @@ export const DispatchBillModal: React.FC<DispatchBillModalProps> = ({
                     value={receiverSignatureName}
                     onChange={(e) => setReceiverSignatureName(e.target.value)}
                     placeholder="सामान बुझ्नेको नाम"
-                    className="flex-1 text-[10px] font-normal leading-[1.4] text-stone-900 bg-transparent border-b border-stone-300 py-0.5"
+                    className="flex-1 text-[10px] font-normal text-black bg-transparent border-b border-stone-300 py-0 focus:outline-none"
                   />
                 )}
               </div>
-              <div className="text-[10px] font-normal leading-[1.4] text-stone-500">मिति / समय: ___________________</div>
+              <div className="text-[10px] font-normal text-stone-500">
+                मिति / समय: ___________________
+              </div>
             </div>
           </div>
 
-          {/* Authorized Signatory */}
-          <div className="border border-dashed border-stone-400 p-4 rounded-xs bg-stone-50/50 flex flex-col justify-between h-36">
-            <div className="flex items-center justify-between">
-              <span className="text-[10px] font-semibold leading-[1.35] text-stone-700 uppercase tracking-wider">
-                अधिकारिक हस्ताक्षर (Authorized Signatory)
+          {/* Right: Authorized Signatory */}
+          <div className="border border-dashed border-stone-400 p-4 flex flex-col justify-between h-36 bg-white">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10px] font-semibold text-stone-700 uppercase tracking-wider whitespace-nowrap">
+                आधिकारिक हस्ताक्षर (AUTHORIZED SIGNATORY)
               </span>
-              <span className="text-[10px] font-normal leading-[1.4] text-stone-400 italic">संस्थाको छाप</span>
+              <span className="text-[10px] font-normal text-stone-400 italic shrink-0">
+                संस्थाको छाप
+              </span>
             </div>
-            <div className="space-y-1 pt-4 border-t border-stone-400">
-              <div className="flex items-center gap-1 text-[10px] font-normal leading-[1.4]">
-                <span className="text-stone-500">हस्ताक्षरकर्ता:</span>
-                {isReadOnly ? (
-                  <span className="font-normal text-stone-900 py-0.5 flex-1 break-words">
+            <div className="space-y-1 pt-3 border-t border-stone-400">
+              <div className="flex items-center gap-1 text-[10px] font-normal text-stone-700">
+                <span>हस्ताक्षरकर्ता:</span>
+                {isReadOnly || isExporting ? (
+                  <span className="flex-1 break-words text-black">
                     {authorizedSignatureName}
                   </span>
                 ) : (
@@ -1305,18 +1245,15 @@ export const DispatchBillModal: React.FC<DispatchBillModalProps> = ({
                     type="text"
                     value={authorizedSignatureName}
                     onChange={(e) => setAuthorizedSignatureName(e.target.value)}
-                    className="flex-1 text-[10px] font-normal leading-[1.4] text-stone-900 bg-transparent border-b border-stone-300 py-0.5"
+                    className="flex-1 text-[10.5px] font-normal text-black bg-transparent border-b border-stone-300 py-0 focus:outline-none"
                   />
                 )}
               </div>
-              <div className="text-[10px] font-normal leading-[1.4] text-stone-500">{displayCompanyName}</div>
+              <div className="text-[10.5px] font-normal text-stone-600">
+                {displayCompanyName}
+              </div>
             </div>
           </div>
-        </div>
-
-        {/* Footer Note */}
-        <div className="bg-stone-100 border-t border-stone-900 px-4 py-2 text-[9px] font-normal leading-[1.4] text-stone-600 text-center">
-          {companyInfo?.dispatch_terms || 'यो कागजात प्रिन्टफ्लो कम्प्युटर प्रणालीबाट उत्पन्न गरिएको आधिकारीक डिस्प्याच चलानी बिल हो।'}
         </div>
       </div>
 
@@ -1372,6 +1309,10 @@ export const DispatchBillModal: React.FC<DispatchBillModalProps> = ({
                       type="button"
                       onClick={() => {
                         setSelectedCustomer(c);
+                        setClientName(c.companyName || c.contactPerson || '');
+                        setClientAddress(c.address || '');
+                        setClientContact(c.mobile || '');
+                        setClientPan(c.pan || '');
                         setIsClientModalOpen(false);
                       }}
                       className="w-full text-left px-4 py-2.5 hover:bg-teal-50 transition-colors flex flex-col gap-0.5"

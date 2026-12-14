@@ -436,6 +436,30 @@ export class SettingsController {
       return sendError(res, error.message || 'कम्पनी हटाउन सकिएन', 400, error);
     }
   }
+
+  async uploadCompanyLogo(req: Request, res: Response) {
+    try {
+      const id = String(req.params.id);
+      const { logo } = req.body || {};
+      if (!logo || typeof logo !== 'string') {
+        return sendError(res, 'लोगो छवि डाटा आवश्यक छ', 400);
+      }
+      const company = await settingsService.uploadCompanyLogo(id, logo);
+      return sendSuccess(res, company, 'कम्पनी लोगो सफलतापूर्वक अपलोड भयो');
+    } catch (error: any) {
+      return sendError(res, error.message || 'लोगो अपलोड गर्न सकिएन', 400, error);
+    }
+  }
+
+  async deleteCompanyLogo(req: Request, res: Response) {
+    try {
+      const id = String(req.params.id);
+      const company = await settingsService.deleteCompanyLogo(id);
+      return sendSuccess(res, company, 'कम्पनी लोगो हटाइयो');
+    } catch (error: any) {
+      return sendError(res, error.message || 'लोगो हटाउन सकिएन', 400, error);
+    }
+  }
 }
 
 export const settingsController = new SettingsController();

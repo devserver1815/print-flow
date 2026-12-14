@@ -38,6 +38,9 @@ export class CompanyEntity extends BaseEntity {
   @Column({ type: 'varchar', length: 160, name: 'authorized_signatory_name', nullable: true })
   authorizedSignatoryName?: string | null;
 
+  @Column({ type: 'text', nullable: true })
+  logo?: string | null;
+
   @Column({ type: 'varchar', length: 64, name: 'dispatch_prefix', default: 'DB-२०८१-' })
   dispatchPrefix: string;
 

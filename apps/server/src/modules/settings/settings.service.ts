@@ -1,4 +1,6 @@
 import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
 import { AppDataSource, isDatabaseConnected } from '../../database/data-source';
 import { DepartmentEntity } from './department.entity';
 import { WorkflowTemplateEntity, WorkflowTemplateStepEntity } from './workflow-template.entity';
@@ -1491,6 +1493,83 @@ export class SettingsService {
       }
     }
     return true;
+  }
+
+  async uploadCompanyLogo(id: string, dataUrl: string) {
+    if (!isDatabaseConnected && !AppDataSource.isInitialized) throw new Error('डाटाबेस जडान उपलब्ध छैन');
+    const companyRepo = AppDataSource.getRepository(CompanyEntity);
+    const company = await companyRepo.findOne({ where: { id } });
+    if (!company) throw new Error('कम्पनी फेला परेन');
+
+    const match = /^data:(image\/(?:png|jpeg|jpg|webp|svg\+xml));base64,([A-Za-z0-9+/=]+)$/i.exec(String(dataUrl || '').trim());
+    if (!match) {
+      throw new Error('अमान्य छवि ढाँचा। कृपया PNG, JPG, WEBP वा SVG फाइल अपलोड गर्नुहोस्।');
+    }
+
+    const mimeType = match[1].toLowerCase();
+    const base64Data = match[2];
+    const buffer = Buffer.from(base64Data, 'base64');
+
+    const maxBytes = 2 * 1024 * 1024; // 2MB
+    if (buffer.length === 0 || buffer.length > maxBytes) {
+      throw new Error('लोगो फाइलको आकार २ MB भन्दा कम हुनुपर्छ।');
+    }
+
+    const extMap: Record<string, string> = {
+      'image/png': 'png',
+      'image/jpeg': 'jpg',
+      'image/jpg': 'jpg',
+      'image/webp': 'webp',
+      'image/svg+xml': 'svg',
+    };
+    const ext = extMap[mimeType] || 'png';
+
+    const logosDir = path.resolve(process.cwd(), 'uploads', 'company-logos');
+    if (!fs.existsSync(logosDir)) {
+      fs.mkdirSync(logosDir, { recursive: true });
+    }
+
+    // Remove previous local logo file if it exists
+    if (company.logo && company.logo.startsWith('/uploads/company-logos/')) {
+      const oldPath = path.resolve(process.cwd(), company.logo.replace(/^\//, ''));
+      if (fs.existsSync(oldPath)) {
+        try {
+          fs.unlinkSync(oldPath);
+        } catch {
+          // ignore cleanup error
+        }
+      }
+    }
+
+    const filename = `${company.id}-${Date.now()}.${ext}`;
+    const filePath = path.join(logosDir, filename);
+    fs.writeFileSync(filePath, buffer);
+
+    company.logo = `/uploads/company-logos/${filename}`;
+    const saved = await companyRepo.save(company);
+    return saved;
+  }
+
+  async deleteCompanyLogo(id: string) {
+    if (!isDatabaseConnected && !AppDataSource.isInitialized) throw new Error('डाटाबेस जडान उपलब्ध छैन');
+    const companyRepo = AppDataSource.getRepository(CompanyEntity);
+    const company = await companyRepo.findOne({ where: { id } });
+    if (!company) throw new Error('कम्पनी फेला परेन');
+
+    if (company.logo && company.logo.startsWith('/uploads/company-logos/')) {
+      const oldPath = path.resolve(process.cwd(), company.logo.replace(/^\//, ''));
+      if (fs.existsSync(oldPath)) {
+        try {
+          fs.unlinkSync(oldPath);
+        } catch {
+          // ignore cleanup error
+        }
+      }
+    }
+
+    company.logo = null;
+    const saved = await companyRepo.save(company);
+    return saved;
   }
 }
 

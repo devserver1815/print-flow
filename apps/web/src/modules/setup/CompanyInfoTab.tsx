@@ -392,6 +392,85 @@ export const CompanyInfoTab: React.FC<{ isAdmin: boolean }> = ({ isAdmin }) => {
           className="p-5 rounded-xl border-slate-200 shadow-sm"
         >
           <form onSubmit={handleSaveCompany} className="space-y-4 text-xs">
+            {/* Company Logo Management */}
+            <div className="flex flex-col sm:flex-row sm:items-center gap-4 rounded-lg border border-stone-200 bg-stone-50/70 p-3">
+              <div className="flex h-16 w-28 shrink-0 items-center justify-center overflow-hidden rounded border border-stone-300 bg-white p-1">
+                {activeCompany.logo ? (
+                  <img
+                    src={activeCompany.logo}
+                    alt={activeCompany.name}
+                    className="max-h-full max-w-full object-contain"
+                  />
+                ) : (
+                  <span className="text-[11px] text-stone-400">लोगो छैन</span>
+                )}
+              </div>
+              <div className="flex-1 space-y-1.5">
+                <div className="font-bold text-stone-700">कम्पनी लोगो (Company Logo)</div>
+                <p className="text-[11px] text-stone-500">
+                  PNG, JPG, WEBP वा SVG (अधिकतम २ MB)। चलानी बिलको हेडर र संस्थाको छापमा प्रयोग हुन्छ।
+                </p>
+                {isAdmin && (
+                  <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                    <label className="inline-flex cursor-pointer items-center gap-1.5 rounded border border-stone-300 bg-white px-2.5 py-1 text-[11px] font-medium text-stone-700 hover:bg-stone-100">
+                      <Plus size={12} />
+                      <span>{activeCompany.logo ? 'लोगो बदल्नुहोस्' : 'लोगो अपलोड गर्नुहोस्'}</span>
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                        className="hidden"
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = '';
+                          if (!file) return;
+                          const allowed = ['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml'];
+                          if (!allowed.includes(file.type)) {
+                            setErrorMsg('अमान्य फाइल ढाँचा। कृपया PNG, JPG, WEBP वा SVG छान्नुहोस्।');
+                            return;
+                          }
+                          if (file.size > 2 * 1024 * 1024) {
+                            setErrorMsg('लोगो फाइल २ MB भन्दा सानो हुनुपर्छ।');
+                            return;
+                          }
+                          const reader = new FileReader();
+                          reader.onload = async () => {
+                            try {
+                              setErrorMsg(null);
+                              await api.uploadCompanyLogo(activeCompany.id, String(reader.result || ''));
+                              queryClient.invalidateQueries({ queryKey: ['companies'] });
+                              setSaveSuccess('कम्पनी लोगो सफलतापूर्वक अद्यावधिक भयो।');
+                            } catch (err: any) {
+                              setErrorMsg(err?.message || 'लोगो अपलोड गर्न सकिएन।');
+                            }
+                          };
+                          reader.readAsDataURL(file);
+                        }}
+                      />
+                    </label>
+                    {activeCompany.logo && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            setErrorMsg(null);
+                            await api.deleteCompanyLogo(activeCompany.id);
+                            queryClient.invalidateQueries({ queryKey: ['companies'] });
+                            setSaveSuccess('कम्पनी लोगो हटाइयो।');
+                          } catch (err: any) {
+                            setErrorMsg(err?.message || 'लोगो हटाउन सकिएन।');
+                          }
+                        }}
+                        className="inline-flex items-center gap-1 rounded border border-red-200 bg-white px-2.5 py-1 text-[11px] font-medium text-red-600 hover:bg-red-50"
+                      >
+                        <Trash2 size={12} />
+                        <span>लोगो हटाउनुहोस्</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block font-bold text-stone-700 mb-1 flex items-center gap-1">

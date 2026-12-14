@@ -95,5 +95,7 @@ router.get('/companies', (req, res) => settingsController.getCompanies(req, res)
 router.post('/companies', requireRole(['admin']), (req, res) => settingsController.createCompany(req, res));
 router.patch('/companies/:id', requireRole(['admin']), (req, res) => settingsController.updateCompany(req, res));
 router.delete('/companies/:id', requireRole(['admin']), (req, res) => settingsController.deleteCompany(req, res));
+router.post('/companies/:id/logo', requireRole(['admin']), (req, res) => settingsController.uploadCompanyLogo(req, res));
+router.delete('/companies/:id/logo', requireRole(['admin']), (req, res) => settingsController.deleteCompanyLogo(req, res));
 
 export const settingsRouter = router;

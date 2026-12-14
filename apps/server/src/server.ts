@@ -1,6 +1,8 @@
 import 'reflect-metadata';
 import express, { Request, Response } from 'express';
 import cors from 'cors';
+import path from 'path';
+import fs from 'fs';
 import { env } from './config/env.config';
 import { initDatabase, isDatabaseConnected } from './database/data-source';
 import { loggingMiddleware } from './middlewares/logging.middleware';
@@ -63,6 +65,13 @@ export async function bootstrap() {
 
   // Mount API Router to /api/v1
   app.use('/api/v1', apiRouter);
+
+  // Serve uploaded files (e.g. company logos)
+  const uploadsDir = path.resolve(process.cwd(), 'uploads');
+  if (!fs.existsSync(uploadsDir)) {
+    fs.mkdirSync(uploadsDir, { recursive: true });
+  }
+  app.use('/uploads', express.static(uploadsDir, { maxAge: env.isProduction ? '7d' : 0 }));
 
   // -------------------------------------------------------------
   // Static SPA Hosting & Wildcard Routing
