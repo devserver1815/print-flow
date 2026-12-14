@@ -327,7 +327,7 @@ export const DispatchBillModal: React.FC<DispatchBillModalProps> = ({
     ? (selectedCompany.email || '')
     : (companyInfo?.email || '');
   const displayCompanyLogo = selectedCompany
-    ? resolveCompanyLogoUrl(selectedCompany.logo)
+    ? resolveCompanyLogoUrl(selectedCompany.logo || selectedCompany.metadata?.company_logo)
     : null;
 
   useEffect(() => {

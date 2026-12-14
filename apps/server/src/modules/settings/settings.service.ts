@@ -1427,6 +1427,7 @@ export class SettingsService {
       if (data.email !== undefined) company.email = data.email;
       if (data.website !== undefined) company.website = data.website;
       if (data.authorizedSignatoryName !== undefined) company.authorizedSignatoryName = data.authorizedSignatoryName;
+      if (data.logo !== undefined) company.logo = data.logo;
       if (data.dispatchPrefix !== undefined) company.dispatchPrefix = data.dispatchPrefix;
       if (data.dispatchSuffix !== undefined) company.dispatchSuffix = data.dispatchSuffix;
       if (data.dispatchSnPad !== undefined) company.dispatchSnPad = Math.max(1, Number(data.dispatchSnPad) || 3);

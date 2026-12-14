@@ -84,10 +84,12 @@ export const CompanyInfoTab: React.FC<{ isAdmin: boolean }> = ({ isAdmin }) => {
       const nextEntries: Record<string, Array<{ key: string; value: string }>> = {};
       for (const comp of companies) {
         const meta = comp.metadata || {};
-        nextEntries[comp.id] = Object.entries(meta).map(([key, value]) => ({
-          key,
-          value: String(value ?? ''),
-        }));
+        nextEntries[comp.id] = Object.entries(meta)
+          .filter(([key]) => key !== 'company_logo')
+          .map(([key, value]) => ({
+            key,
+            value: String(value ?? ''),
+          }));
       }
       setCompanyCustomEntries(nextEntries);
       setExpandedCompanies({ [selected]: true });
@@ -253,6 +255,10 @@ export const CompanyInfoTab: React.FC<{ isAdmin: boolean }> = ({ isAdmin }) => {
     setSavingSection(`meta-${companyId}`);
     const entries = companyCustomEntries[companyId] || [];
     const payload: Record<string, string> = {};
+    const existingLogoMeta = companies.find((c) => c.id === companyId)?.metadata?.company_logo;
+    if (existingLogoMeta) {
+      payload.company_logo = existingLogoMeta;
+    }
     for (const item of entries) {
       const cleanK = item.key.trim();
       if (cleanK) {
@@ -398,9 +404,9 @@ export const CompanyInfoTab: React.FC<{ isAdmin: boolean }> = ({ isAdmin }) => {
             {/* Company Logo Management */}
             <div className="flex flex-col sm:flex-row sm:items-center gap-4 rounded-lg border border-stone-200 bg-stone-50/70 p-3">
               <div className="flex h-16 w-28 shrink-0 items-center justify-center overflow-hidden rounded border border-stone-300 bg-white p-1">
-                {activeCompany.logo ? (
+                {resolveCompanyLogoUrl(activeCompany.logo || activeCompany.metadata?.company_logo) ? (
                   <img
-                    src={resolveCompanyLogoUrl(activeCompany.logo) || undefined}
+                    src={resolveCompanyLogoUrl(activeCompany.logo || activeCompany.metadata?.company_logo) || undefined}
                     alt={activeCompany.name}
                     className="max-h-full max-w-full object-contain"
                   />
@@ -420,7 +426,7 @@ export const CompanyInfoTab: React.FC<{ isAdmin: boolean }> = ({ isAdmin }) => {
                       <span>
                         {isUploadingLogo
                           ? 'अपलोड हुँदैछ...'
-                          : activeCompany.logo
+                          : (activeCompany.logo || activeCompany.metadata?.company_logo)
                             ? 'लोगो बदल्नुहोस्'
                             : 'लोगो अपलोड गर्नुहोस्'}
                       </span>
@@ -491,9 +497,34 @@ export const CompanyInfoTab: React.FC<{ isAdmin: boolean }> = ({ isAdmin }) => {
                               });
                             }
 
-                            const updated = await api.uploadCompanyLogo(activeCompany.id, finalDataUrl);
+                            let updated: Company;
+                            try {
+                              updated = await api.uploadCompanyLogo(activeCompany.id, finalDataUrl);
+                            } catch (uploadErr: any) {
+                              if (String(uploadErr?.message || '').includes('404')) {
+                                // Fallback for older deployed server without /companies/:id/logo route
+                                updated = await api.updateCompany(activeCompany.id, {
+                                  metadata: {
+                                    ...(activeCompany.metadata || {}),
+                                    company_logo: finalDataUrl,
+                                  },
+                                });
+                              } else {
+                                throw uploadErr;
+                              }
+                            }
                             queryClient.setQueryData<Company[]>(['companies'], (prev) =>
-                              prev ? prev.map((c) => (c.id === updated.id ? { ...c, logo: updated.logo } : c)) : prev
+                              prev
+                                ? prev.map((c) =>
+                                    c.id === updated.id
+                                      ? {
+                                          ...c,
+                                          logo: updated.logo ?? c.logo,
+                                          metadata: updated.metadata ?? c.metadata,
+                                        }
+                                      : c
+                                  )
+                                : prev
                             );
                             queryClient.invalidateQueries({ queryKey: ['companies'] });
                             setSaveSuccess('कम्पनी लोगो सफलतापूर्वक अद्यावधिक भयो।');
@@ -507,7 +538,7 @@ export const CompanyInfoTab: React.FC<{ isAdmin: boolean }> = ({ isAdmin }) => {
                         }}
                       />
                     </label>
-                    {activeCompany.logo && (
+                    {(activeCompany.logo || activeCompany.metadata?.company_logo) && (
                       <button
                         type="button"
                         disabled={isUploadingLogo}
@@ -516,9 +547,27 @@ export const CompanyInfoTab: React.FC<{ isAdmin: boolean }> = ({ isAdmin }) => {
                             setLogoError(null);
                             setErrorMsg(null);
                             setSaveSuccess(null);
-                            await api.deleteCompanyLogo(activeCompany.id);
+                            try {
+                              await api.deleteCompanyLogo(activeCompany.id);
+                            } catch (delErr: any) {
+                              if (!String(delErr?.message || '').includes('404')) {
+                                throw delErr;
+                              }
+                            }
+                            if (activeCompany.metadata?.company_logo) {
+                              const nextMeta = { ...(activeCompany.metadata || {}) };
+                              delete nextMeta.company_logo;
+                              await api.updateCompany(activeCompany.id, { metadata: nextMeta });
+                            }
                             queryClient.setQueryData<Company[]>(['companies'], (prev) =>
-                              prev ? prev.map((c) => (c.id === activeCompany.id ? { ...c, logo: null } : c)) : prev
+                              prev
+                                ? prev.map((c) => {
+                                    if (c.id !== activeCompany.id) return c;
+                                    const nextMeta = { ...(c.metadata || {}) };
+                                    delete nextMeta.company_logo;
+                                    return { ...c, logo: null, metadata: nextMeta };
+                                  })
+                                : prev
                             );
                             queryClient.invalidateQueries({ queryKey: ['companies'] });
                             setSaveSuccess('कम्पनी लोगो हटाइयो।');
