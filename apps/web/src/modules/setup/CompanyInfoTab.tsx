@@ -24,6 +24,8 @@ export const CompanyInfoTab: React.FC<{ isAdmin: boolean }> = ({ isAdmin }) => {
   const queryClient = useQueryClient();
   const [saveSuccess, setSaveSuccess] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [isUploadingLogo, setIsUploadingLogo] = useState(false);
+  const [logoError, setLogoError] = useState<string | null>(null);
 
   // Selected company for Card 1 & Card 2
   const [selectedCompanyId, setSelectedCompanyId] = useState<string>('');
@@ -412,61 +414,129 @@ export const CompanyInfoTab: React.FC<{ isAdmin: boolean }> = ({ isAdmin }) => {
                 </p>
                 {isAdmin && (
                   <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                    <label className="inline-flex cursor-pointer items-center gap-1.5 rounded border border-stone-300 bg-white px-2.5 py-1 text-[11px] font-medium text-stone-700 hover:bg-stone-100">
-                      <Plus size={12} />
-                      <span>{activeCompany.logo ? 'लोगो बदल्नुहोस्' : 'लोगो अपलोड गर्नुहोस्'}</span>
+                    <label className={`inline-flex items-center gap-1.5 rounded border border-stone-300 bg-white px-2.5 py-1 text-[11px] font-medium text-stone-700 hover:bg-stone-100 ${isUploadingLogo ? 'opacity-60 cursor-wait' : 'cursor-pointer'}`}>
+                      {isUploadingLogo ? <Loader2 size={12} className="animate-spin" /> : <Plus size={12} />}
+                      <span>
+                        {isUploadingLogo
+                          ? 'अपलोड हुँदैछ...'
+                          : activeCompany.logo
+                            ? 'लोगो बदल्नुहोस्'
+                            : 'लोगो अपलोड गर्नुहोस्'}
+                      </span>
                       <input
                         type="file"
-                        accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                        accept="image/png,image/jpeg,image/webp,image/svg+xml,.png,.jpg,.jpeg,.webp,.svg"
+                        disabled={isUploadingLogo}
                         className="hidden"
                         onChange={async (e) => {
                           const file = e.target.files?.[0];
                           e.target.value = '';
                           if (!file) return;
-                          const allowed = ['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml'];
-                          if (!allowed.includes(file.type)) {
-                            setErrorMsg('अमान्य फाइल ढाँचा। कृपया PNG, JPG, WEBP वा SVG छान्नुहोस्।');
+
+                          const nameLower = file.name.toLowerCase();
+                          const isSvg = file.type === 'image/svg+xml' || nameLower.endsWith('.svg');
+                          const isAllowedMime = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp', 'image/svg+xml', 'image/x-png'].includes(file.type.toLowerCase());
+                          const isAllowedExt = /\.(png|jpe?g|webp|svg)$/i.test(nameLower);
+                          if (!isAllowedMime && !isAllowedExt) {
+                            const msg = 'अमान्य फाइल ढाँचा। कृपया PNG, JPG, WEBP वा SVG छान्नुहोस्।';
+                            setLogoError(msg);
+                            setErrorMsg(msg);
                             return;
                           }
-                          if (file.size > 2 * 1024 * 1024) {
-                            setErrorMsg('लोगो फाइल २ MB भन्दा सानो हुनुपर्छ।');
+                          if (file.size > 5 * 1024 * 1024) {
+                            const msg = 'लोगो फाइल ५ MB भन्दा सानो हुनुपर्छ।';
+                            setLogoError(msg);
+                            setErrorMsg(msg);
                             return;
                           }
-                          const reader = new FileReader();
-                          reader.onload = async () => {
-                            try {
-                              setErrorMsg(null);
-                              await api.uploadCompanyLogo(activeCompany.id, String(reader.result || ''));
-                              queryClient.invalidateQueries({ queryKey: ['companies'] });
-                              setSaveSuccess('कम्पनी लोगो सफलतापूर्वक अद्यावधिक भयो।');
-                            } catch (err: any) {
-                              setErrorMsg(err?.message || 'लोगो अपलोड गर्न सकिएन।');
+
+                          setLogoError(null);
+                          setErrorMsg(null);
+                          setSaveSuccess(null);
+                          setIsUploadingLogo(true);
+
+                          try {
+                            const rawDataUrl = await new Promise<string>((resolve, reject) => {
+                              const reader = new FileReader();
+                              reader.onload = () => resolve(String(reader.result || ''));
+                              reader.onerror = () => reject(new Error('फाइल पढ्न सकिएन।'));
+                              reader.readAsDataURL(file);
+                            });
+
+                            let finalDataUrl = rawDataUrl;
+                            if (!isSvg) {
+                              // Resize raster logos to max 600px so uploads stay small & fast on hosting
+                              finalDataUrl = await new Promise<string>((resolve) => {
+                                const img = new Image();
+                                img.onload = () => {
+                                  const maxDim = 600;
+                                  const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+                                  const w = Math.max(1, Math.round(img.width * scale));
+                                  const h = Math.max(1, Math.round(img.height * scale));
+                                  const canvas = document.createElement('canvas');
+                                  canvas.width = w;
+                                  canvas.height = h;
+                                  const ctx = canvas.getContext('2d');
+                                  if (!ctx) {
+                                    resolve(rawDataUrl);
+                                    return;
+                                  }
+                                  ctx.drawImage(img, 0, 0, w, h);
+                                  const compressed = canvas.toDataURL('image/png');
+                                  resolve(compressed.length < rawDataUrl.length ? compressed : rawDataUrl);
+                                };
+                                img.onerror = () => resolve(rawDataUrl);
+                                img.src = rawDataUrl;
+                              });
                             }
-                          };
-                          reader.readAsDataURL(file);
+
+                            const updated = await api.uploadCompanyLogo(activeCompany.id, finalDataUrl);
+                            queryClient.setQueryData<Company[]>(['companies'], (prev) =>
+                              prev ? prev.map((c) => (c.id === updated.id ? { ...c, logo: updated.logo } : c)) : prev
+                            );
+                            queryClient.invalidateQueries({ queryKey: ['companies'] });
+                            setSaveSuccess('कम्पनी लोगो सफलतापूर्वक अद्यावधिक भयो।');
+                          } catch (err: any) {
+                            const msg = err?.message || 'लोगो अपलोड गर्न सकिएन।';
+                            setLogoError(msg);
+                            setErrorMsg(msg);
+                          } finally {
+                            setIsUploadingLogo(false);
+                          }
                         }}
                       />
                     </label>
                     {activeCompany.logo && (
                       <button
                         type="button"
+                        disabled={isUploadingLogo}
                         onClick={async () => {
                           try {
+                            setLogoError(null);
                             setErrorMsg(null);
+                            setSaveSuccess(null);
                             await api.deleteCompanyLogo(activeCompany.id);
+                            queryClient.setQueryData<Company[]>(['companies'], (prev) =>
+                              prev ? prev.map((c) => (c.id === activeCompany.id ? { ...c, logo: null } : c)) : prev
+                            );
                             queryClient.invalidateQueries({ queryKey: ['companies'] });
                             setSaveSuccess('कम्पनी लोगो हटाइयो।');
                           } catch (err: any) {
-                            setErrorMsg(err?.message || 'लोगो हटाउन सकिएन।');
+                            const msg = err?.message || 'लोगो हटाउन सकिएन।';
+                            setLogoError(msg);
+                            setErrorMsg(msg);
                           }
                         }}
-                        className="inline-flex items-center gap-1 rounded border border-red-200 bg-white px-2.5 py-1 text-[11px] font-medium text-red-600 hover:bg-red-50"
+                        className="inline-flex items-center gap-1 rounded border border-red-200 bg-white px-2.5 py-1 text-[11px] font-medium text-red-600 hover:bg-red-50 disabled:opacity-50"
                       >
                         <Trash2 size={12} />
                         <span>लोगो हटाउनुहोस्</span>
                       </button>
                     )}
                   </div>
+                )}
+                {logoError && (
+                  <p className="text-[11px] font-medium text-rose-600">{logoError}</p>
                 )}
               </div>
             </div>

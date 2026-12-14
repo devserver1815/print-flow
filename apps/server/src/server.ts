@@ -13,7 +13,6 @@ import { printOpsRouter } from './modules/print-ops/print-ops.router';
 import { publicPrintOpsRouter } from './modules/print-ops/public-print-ops.router';
 import { authRouter } from './modules/auth/auth.router';
 import { settingsRouter } from './modules/settings/settings.router';
-import { settingsService } from './modules/settings/settings.service';
 import { accountingRouter } from './modules/accounting/accounting.router';
 import { sendSuccess } from './modules/common/response.util';
 
@@ -67,22 +66,11 @@ export async function bootstrap() {
   // Mount API Router to /api/v1
   app.use('/api/v1', apiRouter);
 
-  // Serve uploaded files (e.g. company logos) with DB fallback for hosting
+  // Serve uploaded files (e.g. legacy company logos on disk)
   if (!fs.existsSync(env.uploadsDir)) {
     fs.mkdirSync(env.uploadsDir, { recursive: true });
   }
   app.use('/uploads', express.static(env.uploadsDir, { maxAge: env.isProduction ? '7d' : 0 }));
-  app.get('/uploads/company-logos/:filename', async (req: Request, res: Response) => {
-    try {
-      const file = await settingsService.getCompanyLogoFile(String(req.params.filename || ''));
-      if (!file) return res.status(404).end();
-      res.setHeader('Content-Type', file.contentType);
-      res.setHeader('Cache-Control', 'public, max-age=604800');
-      return res.send(file.buffer);
-    } catch {
-      return res.status(500).end();
-    }
-  });
 
   // -------------------------------------------------------------
   // Static SPA Hosting & Wildcard Routing
