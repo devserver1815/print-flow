@@ -64,6 +64,7 @@ export const CompanyInfoTab: React.FC<{ isAdmin: boolean }> = ({ isAdmin }) => {
   const { data: companies = [], isLoading } = useQuery({
     queryKey: ['companies'],
     queryFn: api.getCompanies,
+    staleTime: 0,
   });
 
   // Fetch next dispatch preview for selected company

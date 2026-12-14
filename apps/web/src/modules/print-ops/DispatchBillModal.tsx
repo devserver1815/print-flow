@@ -195,7 +195,7 @@ export const DispatchBillModal: React.FC<DispatchBillModalProps> = ({
   const { data: companies = [] } = useQuery({
     queryKey: ['companies'],
     queryFn: api.getCompanies,
-    staleTime: 60_000,
+    staleTime: 0,
   });
 
   const { data: companyInfo } = useQuery({
