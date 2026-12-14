@@ -327,6 +327,15 @@ export interface AccountItem {
 
 const BASE_URL = '/api/v1';
 
+export function resolveCompanyLogoUrl(logo?: string | null): string | null {
+  if (!logo) return null;
+  if (logo.startsWith('/uploads/company-logos/')) {
+    const filename = logo.split('/').pop();
+    return filename ? `${BASE_URL}/public/company-logos/${filename}` : logo;
+  }
+  return logo;
+}
+
 export function getActiveRole(): UserRole {
   return (localStorage.getItem('printflow_user_role') as UserRole) || '';
 }

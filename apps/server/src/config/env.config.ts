@@ -27,6 +27,9 @@ export const env = {
   staticDir: process.env.STATIC_DIR
     ? path.resolve(__dirname, '../../', process.env.STATIC_DIR)
     : path.resolve(__dirname, '../../public_html'),
+  uploadsDir: process.env.UPLOADS_DIR
+    ? path.resolve(__dirname, '../../', process.env.UPLOADS_DIR)
+    : path.resolve(__dirname, '../../uploads'),
 
   db: {
     host: process.env.DB_HOST || 'localhost',

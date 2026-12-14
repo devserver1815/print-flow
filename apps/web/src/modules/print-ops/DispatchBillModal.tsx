@@ -16,7 +16,7 @@ import {
 import { toPng } from 'html-to-image';
 import { jsPDF } from 'jspdf';
 import { ADToBS } from 'bikram-sambat-js';
-import { api, Customer, DispatchItem, DispatchOrder, JobOrder } from '../../services/api';
+import { api, Customer, DispatchItem, DispatchOrder, JobOrder, resolveCompanyLogoUrl } from '../../services/api';
 import { toNepaliDigits } from '../../locales/i18n';
 import { Button } from '../../components/Button';
 import { useAuth } from '../../context/AuthContext';
@@ -327,7 +327,7 @@ export const DispatchBillModal: React.FC<DispatchBillModalProps> = ({
     ? (selectedCompany.email || '')
     : (companyInfo?.email || '');
   const displayCompanyLogo = selectedCompany
-    ? (selectedCompany.logo || null)
+    ? resolveCompanyLogoUrl(selectedCompany.logo)
     : null;
 
   useEffect(() => {

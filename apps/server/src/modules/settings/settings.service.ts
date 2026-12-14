@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
+import { env } from '../../config/env.config';
 import { AppDataSource, isDatabaseConnected } from '../../database/data-source';
 import { DepartmentEntity } from './department.entity';
 import { WorkflowTemplateEntity, WorkflowTemplateStepEntity } from './workflow-template.entity';
@@ -1337,6 +1338,7 @@ export class SettingsService {
       const last = seqByCompany.get(c.id) ?? 0;
       return {
         ...c,
+        logo: this.normalizeCompanyLogoUrl(c.logo),
         metadata: metaByCompany.get(c.id) || {},
         lastChalaniNumber: last,
         nextChalaniNumber: last + 1,
@@ -1468,6 +1470,7 @@ export class SettingsService {
 
       return {
         ...saved,
+        logo: this.normalizeCompanyLogoUrl(saved.logo),
         metadata,
         lastChalaniNumber: last,
         nextChalaniNumber: last + 1,
@@ -1495,13 +1498,42 @@ export class SettingsService {
     return true;
   }
 
+  private normalizeCompanyLogoUrl(logo?: string | null): string | null {
+    if (!logo) return null;
+    if (logo.startsWith('/uploads/company-logos/')) {
+      return `/api/v1/public/company-logos/${path.basename(logo)}`;
+    }
+    return logo;
+  }
+
+  private removeExistingLogoFiles(logoUrl?: string | null) {
+    if (!logoUrl) return;
+    if (logoUrl.startsWith('/uploads/company-logos/') || logoUrl.startsWith('/api/v1/public/company-logos/')) {
+      const filename = path.basename(logoUrl);
+      const candidates = [
+        path.join(env.uploadsDir, 'company-logos', filename),
+        path.resolve(process.cwd(), 'uploads', 'company-logos', filename),
+      ];
+      for (const p of candidates) {
+        if (fs.existsSync(p)) {
+          try {
+            fs.unlinkSync(p);
+          } catch {
+            // ignore cleanup error
+          }
+        }
+      }
+    }
+  }
+
   async uploadCompanyLogo(id: string, dataUrl: string) {
     if (!isDatabaseConnected && !AppDataSource.isInitialized) throw new Error('डाटाबेस जडान उपलब्ध छैन');
     const companyRepo = AppDataSource.getRepository(CompanyEntity);
     const company = await companyRepo.findOne({ where: { id } });
     if (!company) throw new Error('कम्पनी फेला परेन');
 
-    const match = /^data:(image\/(?:png|jpeg|jpg|webp|svg\+xml));base64,([A-Za-z0-9+/=]+)$/i.exec(String(dataUrl || '').trim());
+    const normalizedDataUrl = String(dataUrl || '').trim();
+    const match = /^data:(image\/(?:png|jpeg|jpg|webp|svg\+xml));base64,([A-Za-z0-9+/=]+)$/i.exec(normalizedDataUrl);
     if (!match) {
       throw new Error('अमान्य छवि ढाँचा। कृपया PNG, JPG, WEBP वा SVG फाइल अपलोड गर्नुहोस्।');
     }
@@ -1524,30 +1556,24 @@ export class SettingsService {
     };
     const ext = extMap[mimeType] || 'png';
 
-    const logosDir = path.resolve(process.cwd(), 'uploads', 'company-logos');
+    const logosDir = path.join(env.uploadsDir, 'company-logos');
     if (!fs.existsSync(logosDir)) {
       fs.mkdirSync(logosDir, { recursive: true });
     }
 
-    // Remove previous local logo file if it exists
-    if (company.logo && company.logo.startsWith('/uploads/company-logos/')) {
-      const oldPath = path.resolve(process.cwd(), company.logo.replace(/^\//, ''));
-      if (fs.existsSync(oldPath)) {
-        try {
-          fs.unlinkSync(oldPath);
-        } catch {
-          // ignore cleanup error
-        }
-      }
-    }
+    this.removeExistingLogoFiles(company.logo);
 
     const filename = `${company.id}-${Date.now()}.${ext}`;
     const filePath = path.join(logosDir, filename);
     fs.writeFileSync(filePath, buffer);
 
-    company.logo = `/uploads/company-logos/${filename}`;
+    company.logo = `/api/v1/public/company-logos/${filename}`;
+    company.logoData = normalizedDataUrl;
     const saved = await companyRepo.save(company);
-    return saved;
+    return {
+      ...saved,
+      logoData: undefined,
+    };
   }
 
   async deleteCompanyLogo(id: string) {
@@ -1556,20 +1582,75 @@ export class SettingsService {
     const company = await companyRepo.findOne({ where: { id } });
     if (!company) throw new Error('कम्पनी फेला परेन');
 
-    if (company.logo && company.logo.startsWith('/uploads/company-logos/')) {
-      const oldPath = path.resolve(process.cwd(), company.logo.replace(/^\//, ''));
-      if (fs.existsSync(oldPath)) {
-        try {
-          fs.unlinkSync(oldPath);
-        } catch {
-          // ignore cleanup error
+    this.removeExistingLogoFiles(company.logo);
+
+    company.logo = null;
+    company.logoData = null;
+    const saved = await companyRepo.save(company);
+    return {
+      ...saved,
+      logoData: undefined,
+    };
+  }
+
+  async getCompanyLogoFile(filename: string): Promise<{ buffer: Buffer; contentType: string } | null> {
+    const safeName = path.basename(String(filename || '').trim());
+    if (!safeName) return null;
+
+    const extToMime: Record<string, string> = {
+      '.png': 'image/png',
+      '.jpg': 'image/jpeg',
+      '.jpeg': 'image/jpeg',
+      '.webp': 'image/webp',
+      '.svg': 'image/svg+xml',
+    };
+
+    const diskCandidates = [
+      path.join(env.uploadsDir, 'company-logos', safeName),
+      path.resolve(process.cwd(), 'uploads', 'company-logos', safeName),
+    ];
+
+    for (const filePath of diskCandidates) {
+      if (fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
+        const ext = path.extname(safeName).toLowerCase();
+        return {
+          buffer: fs.readFileSync(filePath),
+          contentType: extToMime[ext] || 'application/octet-stream',
+        };
+      }
+    }
+
+    // Fallback to DB logo_data if local file is missing (e.g. after a hosting redeploy)
+    if (isDatabaseConnected || AppDataSource.isInitialized) {
+      const companyRepo = AppDataSource.getRepository(CompanyEntity);
+      const idPrefix = /^([0-9a-fA-F-]{36})-/.exec(safeName)?.[1];
+      const qb = companyRepo.createQueryBuilder('company').addSelect('company.logoData');
+      if (idPrefix) {
+        qb.where('company.id = :id', { id: idPrefix });
+      } else {
+        qb.where('company.logo LIKE :pattern', { pattern: `%${safeName}%` });
+      }
+      const company = await qb.getOne();
+      if (company?.logoData) {
+        const match = /^data:(image\/(?:png|jpeg|jpg|webp|svg\+xml));base64,([A-Za-z0-9+/=]+)$/i.exec(
+          company.logoData.trim()
+        );
+        if (match) {
+          const contentType = match[1].toLowerCase();
+          const buffer = Buffer.from(match[2], 'base64');
+          try {
+            const logosDir = path.join(env.uploadsDir, 'company-logos');
+            if (!fs.existsSync(logosDir)) fs.mkdirSync(logosDir, { recursive: true });
+            fs.writeFileSync(path.join(logosDir, safeName), buffer);
+          } catch {
+            // ignore disk cache errors
+          }
+          return { buffer, contentType };
         }
       }
     }
 
-    company.logo = null;
-    const saved = await companyRepo.save(company);
-    return saved;
+    return null;
   }
 }
 

@@ -26,6 +26,9 @@ fs.mkdirSync(release, { recursive: true });
 // tests, node_modules, and environment files are intentionally excluded.
 copyRuntimeJavaScript(path.join(server, 'dist'), path.join(release, 'dist'));
 copy(path.join(server, 'public_html'), path.join(release, 'public_html'));
+if (fs.existsSync(path.join(server, 'uploads'))) {
+  copy(path.join(server, 'uploads'), path.join(release, 'uploads'));
+}
 
 const serverPackage = require(path.join(server, 'package.json'));
 const productionPackage = {

@@ -15,7 +15,7 @@ import {
   ChevronDown,
   ChevronUp,
 } from 'lucide-react';
-import { api, Company } from '../../services/api';
+import { api, Company, resolveCompanyLogoUrl } from '../../services/api';
 import { Card } from '../../components/Card';
 import { Button } from '../../components/Button';
 import { toNepaliDigits } from '../../locales/i18n';
@@ -397,7 +397,7 @@ export const CompanyInfoTab: React.FC<{ isAdmin: boolean }> = ({ isAdmin }) => {
               <div className="flex h-16 w-28 shrink-0 items-center justify-center overflow-hidden rounded border border-stone-300 bg-white p-1">
                 {activeCompany.logo ? (
                   <img
-                    src={activeCompany.logo}
+                    src={resolveCompanyLogoUrl(activeCompany.logo) || undefined}
                     alt={activeCompany.name}
                     className="max-h-full max-w-full object-contain"
                   />

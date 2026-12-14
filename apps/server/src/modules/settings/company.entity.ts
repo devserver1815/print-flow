@@ -41,6 +41,9 @@ export class CompanyEntity extends BaseEntity {
   @Column({ type: 'text', nullable: true })
   logo?: string | null;
 
+  @Column({ type: 'text', name: 'logo_data', nullable: true, select: false })
+  logoData?: string | null;
+
   @Column({ type: 'varchar', length: 64, name: 'dispatch_prefix', default: 'DB-२०८१-' })
   dispatchPrefix: string;
 
