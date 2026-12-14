@@ -501,7 +501,8 @@ export const CompanyInfoTab: React.FC<{ isAdmin: boolean }> = ({ isAdmin }) => {
                             try {
                               updated = await api.uploadCompanyLogo(activeCompany.id, finalDataUrl);
                             } catch (uploadErr: any) {
-                              if (String(uploadErr?.message || '').includes('404')) {
+                              const errMsg = String(uploadErr?.message || '').toLowerCase();
+                              if (uploadErr?.status === 404 || errMsg.includes('404') || errMsg.includes('not found')) {
                                 // Fallback for older deployed server without /companies/:id/logo route
                                 updated = await api.updateCompany(activeCompany.id, {
                                   metadata: {
@@ -550,7 +551,8 @@ export const CompanyInfoTab: React.FC<{ isAdmin: boolean }> = ({ isAdmin }) => {
                             try {
                               await api.deleteCompanyLogo(activeCompany.id);
                             } catch (delErr: any) {
-                              if (!String(delErr?.message || '').includes('404')) {
+                              const errMsg = String(delErr?.message || '').toLowerCase();
+                              if (delErr?.status !== 404 && !errMsg.includes('404') && !errMsg.includes('not found')) {
                                 throw delErr;
                               }
                             }

@@ -357,7 +357,9 @@ async function fetchJson<T>(url: string, options?: RequestInit): Promise<T> {
 
   if (!res.ok) {
     const errorBody = await res.json().catch(() => ({}));
-    throw new Error(errorBody.message || errorBody.error || `अनुरोध असफल भयो (${res.status})`);
+    const err = new Error(errorBody.message || errorBody.error || `अनुरोध असफल भयो (${res.status})`);
+    (err as any).status = res.status;
+    throw err;
   }
   const body: ApiResponse<T> = await res.json();
   return body.data;
