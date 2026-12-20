@@ -125,7 +125,7 @@ const SwipeableNotificationRow: React.FC<SwipeableNotificationRowProps> = ({
           transform: `translateX(${offsetX}px)`,
           transition: dragging ? 'none' : 'transform 180ms ease-out',
         }}
-        className={`group flex w-full items-start gap-2.5 px-4 py-3 text-left transition-colors ${
+        className={`group flex w-full touch-pan-y items-start gap-2 px-3 sm:px-4 py-3 text-left transition-colors ${
           item.isRead ? 'bg-white hover:bg-stone-50' : 'bg-teal-50/60 hover:bg-teal-50'
         }`}
       >
@@ -162,15 +162,16 @@ const SwipeableNotificationRow: React.FC<SwipeableNotificationRowProps> = ({
         <button
           type="button"
           onClick={(e) => {
+            e.preventDefault();
             e.stopPropagation();
             onDelete(item.id);
           }}
           disabled={deleting}
           aria-label="सूचना हटाउनुहोस्"
           title="हटाउनुहोस्"
-          className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded text-stone-400 transition-colors hover:bg-rose-50 hover:text-rose-600 focus:outline-none disabled:opacity-40"
+          className="mt-0.5 flex h-9 w-9 sm:h-7 sm:w-7 shrink-0 items-center justify-center rounded text-stone-400 transition-colors hover:bg-rose-50 hover:text-rose-600 focus:outline-none disabled:opacity-40"
         >
-          <Trash2 size={13} />
+          <Trash2 size={14} />
         </button>
       </div>
     </div>
@@ -224,14 +225,64 @@ export const NotificationBell: React.FC = () => {
 
   const deleteMutation = useMutation({
     mutationFn: (id: string) => api.deleteNotification(id),
-    onSuccess: () => {
+    onMutate: async (id: string) => {
+      setPushFeedback(null);
+      await queryClient.cancelQueries({ queryKey: ['notifications'] });
+      const previous = queryClient.getQueryData<typeof data>(['notifications']);
+      if (previous) {
+        const target = previous.items.find((n) => n.id === id);
+        queryClient.setQueryData(['notifications'], {
+          ...previous,
+          items: previous.items.filter((n) => n.id !== id),
+          total: Math.max(0, previous.total - 1),
+          unreadCount:
+            target && !target.isRead
+              ? Math.max(0, previous.unreadCount - 1)
+              : previous.unreadCount,
+        });
+      }
+      return { previous };
+    },
+    onError: (err: any, _id, context) => {
+      if (context?.previous) {
+        queryClient.setQueryData(['notifications'], context.previous);
+      }
+      setPushFeedback({
+        tone: 'error',
+        text: err?.message || 'सूचना हटाउन सकिएन। कृपया पुनः प्रयास गर्नुहोस्।',
+      });
+    },
+    onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ['notifications'] });
     },
   });
 
   const clearAllMutation = useMutation({
     mutationFn: () => api.clearAllNotifications(),
-    onSuccess: () => {
+    onMutate: async () => {
+      setPushFeedback(null);
+      await queryClient.cancelQueries({ queryKey: ['notifications'] });
+      const previous = queryClient.getQueryData<typeof data>(['notifications']);
+      if (previous) {
+        queryClient.setQueryData(['notifications'], {
+          ...previous,
+          items: [],
+          total: 0,
+          unreadCount: 0,
+        });
+      }
+      return { previous };
+    },
+    onError: (err: any, _vars, context) => {
+      if (context?.previous) {
+        queryClient.setQueryData(['notifications'], context.previous);
+      }
+      setPushFeedback({
+        tone: 'error',
+        text: err?.message || 'सूचनाहरू हटाउन सकिएन।',
+      });
+    },
+    onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ['notifications'] });
     },
   });

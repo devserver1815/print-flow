@@ -20,6 +20,7 @@ import {
   PanelLeftOpen,
   FileText,
   GitFork,
+  X,
 } from 'lucide-react';
 import { t } from '../locales/i18n';
 import { useAuth } from '../context/AuthContext';
@@ -37,10 +38,20 @@ interface NavSection {
   items: NavItem[];
 }
 
-export const Sidebar: React.FC = () => {
+interface SidebarProps {
+  mobileOpen?: boolean;
+  onCloseMobile?: () => void;
+}
+
+export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen = false, onCloseMobile }) => {
   const { user, hasPermission } = useAuth();
   const location = useLocation();
   const [collapsed, setCollapsed] = React.useState(false);
+
+  // Close mobile drawer on route change
+  React.useEffect(() => {
+    onCloseMobile?.();
+  }, [location.pathname]);
 
   const isItemActive = (itemTo: string, routerActive: boolean) => {
     if (itemTo === '/orders' && location.pathname.startsWith('/orders/new')) {
@@ -100,29 +111,45 @@ export const Sidebar: React.FC = () => {
   ];
 
   return (
-    <aside className={`${collapsed ? 'w-16' : 'w-72'} bg-[#fbfbf9] text-stone-900 flex flex-col shrink-0 h-screen sticky top-0 border-r border-stone-200 z-30 select-none font-sans transition-[width] duration-200`}>
-      {/* Brand Header */}
-      <div className={`h-16 flex items-center gap-3 ${collapsed ? 'justify-center px-2' : 'px-4'} border-b border-stone-200 bg-white shrink-0`}>
-        <div className="w-9 h-9 rounded-none bg-stone-900 text-white flex items-center justify-center shadow-xs">
-          <Printer size={18} />
-        </div>
-        {!collapsed && <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-1.5">
-            <h2 className="text-sm font-black tracking-tight text-stone-950 leading-none truncate">
-              {t.app.name}
-            </h2>
-            <span className="text-[9px] font-bold bg-stone-100 text-stone-600 px-1 py-0.2 rounded border border-stone-300">
-              प्रेस
-            </span>
+    <>
+      {/* Mobile backdrop */}
+      {mobileOpen && (
+        <div
+          className="fixed inset-0 z-40 bg-stone-900/40 md:hidden"
+          onClick={onCloseMobile}
+          aria-hidden="true"
+        />
+      )}
+      <aside
+        className={`${collapsed ? 'md:w-16' : 'md:w-72'} w-72 max-w-[85vw] bg-[#fbfbf9] text-stone-900 flex flex-col shrink-0 h-screen border-r border-stone-200 select-none font-sans transition-[transform,width] duration-200 fixed inset-y-0 left-0 z-50 md:sticky md:top-0 md:z-30 md:translate-x-0 ${
+          mobileOpen ? 'translate-x-0 shadow-2xl md:shadow-none' : '-translate-x-full'
+        }`}
+      >
+        {/* Brand Header */}
+        <div className={`h-16 flex items-center gap-3 ${collapsed ? 'md:justify-center md:px-2 px-4' : 'px-4'} border-b border-stone-200 bg-white shrink-0`}>
+          <div className="w-9 h-9 rounded-none bg-stone-900 text-white flex items-center justify-center shadow-xs">
+            <Printer size={18} />
           </div>
-          <p className="text-[10px] font-semibold text-stone-500 tracking-wider truncate mt-0.5">
-            छापाखाना व्यवस्थापन प्रणाली
-          </p>
-        </div>}
-        <button type="button" aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} onClick={() => setCollapsed(value => !value)} className="p-1.5 text-stone-500 hover:bg-stone-100 hover:text-stone-900">
-          {collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
-        </button>
-      </div>
+          {!collapsed && <div className="flex-1 min-w-0">
+            <div className="flex items-center gap-1.5">
+              <h2 className="text-sm font-black tracking-tight text-stone-950 leading-none truncate">
+                {t.app.name}
+              </h2>
+              <span className="text-[9px] font-bold bg-stone-100 text-stone-600 px-1 py-0.2 rounded border border-stone-300">
+                प्रेस
+              </span>
+            </div>
+            <p className="text-[10px] font-semibold text-stone-500 tracking-wider truncate mt-0.5">
+              छापाखाना व्यवस्थापन प्रणाली
+            </p>
+          </div>}
+          <button type="button" aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} onClick={() => setCollapsed(value => !value)} className="hidden md:inline-flex p-1.5 text-stone-500 hover:bg-stone-100 hover:text-stone-900">
+            {collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
+          </button>
+          <button type="button" aria-label="Close menu" onClick={onCloseMobile} className="md:hidden p-1.5 text-stone-500 hover:bg-stone-100 hover:text-stone-900">
+            <X size={18} />
+          </button>
+        </div>
 
       {/* Navigation Sections */}
       <nav className="flex-1 px-2.5 py-3 space-y-4 overflow-y-auto">
@@ -198,5 +225,6 @@ export const Sidebar: React.FC = () => {
         </div>
       </div>
     </aside>
+    </>
   );
 };

@@ -1,6 +1,6 @@
 import React, { useState, useRef, useCallback } from 'react';
 import { useMutation } from '@tanstack/react-query';
-import { Search, Activity, LogOut, User, ShieldCheck, Settings as SettingsIcon } from 'lucide-react';
+import { Menu, Search, Activity, LogOut, User, ShieldCheck, Settings as SettingsIcon } from 'lucide-react';
 import { t } from '../locales/i18n';
 import { useAuth } from '../context/AuthContext';
 import { Modal } from './Modal';
@@ -10,7 +10,11 @@ import { api } from '../services/api';
 import { AnchoredDropdown } from './AnchoredDropdown';
 import { NotificationBell } from './NotificationBell';
 
-export const Navbar: React.FC = () => {
+interface NavbarProps {
+  onOpenMobileMenu?: () => void;
+}
+
+export const Navbar: React.FC<NavbarProps> = ({ onOpenMobileMenu }) => {
   const { user, logout } = useAuth();
   const [showProfileMenu, setShowProfileMenu] = useState(false);
   const profileAnchorRef = useRef<HTMLDivElement>(null);
@@ -32,10 +36,18 @@ export const Navbar: React.FC = () => {
   const roleInfo = roleLabels[userRole] || { label: userRole, dept: user?.department?.nameNepali || '', tone: 'bg-stone-800 text-white' };
 
   return (
-    <header className="h-16 bg-white border-b border-stone-200 px-6 flex items-center justify-between sticky top-0 z-20 shadow-xs">
-      {/* Search Bar */}
-      <div className="flex items-center gap-3 w-80">
-        <div className="relative w-full">
+    <header className="h-16 bg-white border-b border-stone-200 px-3 md:px-6 flex items-center justify-between gap-2 md:gap-4 sticky top-0 z-20 shadow-xs">
+      {/* Left: Mobile Menu Toggle + Search Bar */}
+      <div className="flex items-center gap-2 md:gap-3 flex-1 min-w-0 max-w-full md:w-80 md:flex-none">
+        <button
+          type="button"
+          onClick={onOpenMobileMenu}
+          aria-label="मेनु खोल्नुहोस्"
+          className="md:hidden flex h-10 w-10 shrink-0 items-center justify-center text-stone-600 hover:bg-stone-100 hover:text-stone-900"
+        >
+          <Menu size={20} />
+        </button>
+        <div className="relative w-full min-w-0">
           <Search
             size={16}
             className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-400"
@@ -43,16 +55,16 @@ export const Navbar: React.FC = () => {
           <input
             type="text"
             placeholder={t.common.search}
-            className="w-full pl-9 pr-12 py-1.5 text-xs bg-stone-50/80 border border-stone-200 rounded-none focus:outline-none focus:ring-2 focus:ring-stone-900/10 focus:border-stone-900 focus:bg-white transition-all text-stone-900 font-medium placeholder:text-stone-400"
+            className="w-full pl-9 pr-3 sm:pr-12 py-1.5 text-xs bg-stone-50/80 border border-stone-200 rounded-none focus:outline-none focus:ring-2 focus:ring-stone-900/10 focus:border-stone-900 focus:bg-white transition-all text-stone-900 font-medium placeholder:text-stone-400"
           />
-          <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-mono font-bold text-stone-400 bg-stone-100 border border-stone-200 px-1.5 py-0.5 rounded pointer-events-none">
+          <span className="hidden sm:inline-block absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-mono font-bold text-stone-400 bg-stone-100 border border-stone-200 px-1.5 py-0.5 rounded pointer-events-none">
             ⌘K
           </span>
         </div>
       </div>
 
       {/* Right Controls: Online Status, Notifications, Authenticated User Menu */}
-      <div className="flex items-center gap-4">
+      <div className="flex items-center gap-2 md:gap-4 shrink-0">
         <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-full bg-emerald-50 border border-emerald-200 text-xs font-medium text-emerald-700">
           <Activity size={14} className="animate-pulse text-emerald-600" />
           <span>{t.nav.systemStatus}: अनलाइन</span>
