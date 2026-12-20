@@ -220,12 +220,34 @@ export const NotificationBell: React.FC = () => {
     };
   }, [open]);
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, refetch } = useQuery({
     queryKey: ['notifications'],
     queryFn: () => api.getNotifications({ limit: 25 }),
     refetchInterval: 30_000,
     refetchOnWindowFocus: true,
+    staleTime: 0,
   });
+
+  // Always fetch fresh notifications whenever the dropdown is opened
+  useEffect(() => {
+    if (open) {
+      void refetch();
+    }
+  }, [open, refetch]);
+
+  // Immediately refresh the bell list & badge whenever a Web Push arrives
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+    const handleServiceWorkerMessage = (event: MessageEvent) => {
+      if (event.data?.type === 'PRINTFLOW_PUSH_RECEIVED') {
+        void queryClient.invalidateQueries({ queryKey: ['notifications'] });
+      }
+    };
+    navigator.serviceWorker.addEventListener('message', handleServiceWorkerMessage);
+    return () => {
+      navigator.serviceWorker.removeEventListener('message', handleServiceWorkerMessage);
+    };
+  }, [queryClient]);
 
   const markReadMutation = useMutation({
     mutationFn: (id: string) => api.markNotificationRead(id),
