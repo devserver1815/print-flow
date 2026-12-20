@@ -302,19 +302,6 @@ export class NotificationService {
     }
   }
 
-  public async sendTestPush(userId: string): Promise<{ sent: number; failed: number; enabled: boolean }> {
-    if (!ensureVapidConfigured()) {
-      return { sent: 0, failed: 0, enabled: false };
-    }
-    const result = await this.sendPushToUsers([userId], {
-      type: 'task_assigned',
-      title: 'प्रिन्टफ्लो सूचना परीक्षण (Test Notification)',
-      message: 'तपाईंको वेब पुश सूचना सफलतापूर्वक सक्रिय छ!',
-      actionUrl: '/',
-    });
-    return { ...result, enabled: true };
-  }
-
   private async sendPushToUsers(
     userIds: string[],
     payload: NotificationPayload

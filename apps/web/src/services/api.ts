@@ -743,8 +743,4 @@ export const api = {
       method: 'DELETE',
       body: JSON.stringify({ endpoint }),
     }),
-  sendTestPush: () =>
-    fetchJson<{ sent: number; failed: number; enabled: boolean }>(`${BASE_URL}/notifications/push/test`, {
-      method: 'POST',
-    }),
 };

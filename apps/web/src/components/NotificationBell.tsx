@@ -11,7 +11,6 @@ import {
   ClipboardList,
   Layers,
   Loader2,
-  Send,
   Smartphone,
 } from 'lucide-react';
 import { api, NotificationItem } from '../services/api';
@@ -141,25 +140,6 @@ export const NotificationBell: React.FC = () => {
     }
   };
 
-  const handleSendTest = async () => {
-    setPushBusy(true);
-    setPushFeedback(null);
-    try {
-      const res = await api.sendTestPush();
-      if (!res.enabled) {
-        setPushFeedback({ tone: 'error', text: 'सर्भरमा VAPID कुञ्जी कन्फिगर गरिएको छैन।' });
-      } else if (res.sent > 0) {
-        setPushFeedback({ tone: 'ok', text: 'परीक्षण सूचना पठाइयो!' });
-      } else {
-        setPushFeedback({ tone: 'error', text: 'सक्रिय डिभाइस सब्सक्रिप्सन भेटिएन।' });
-      }
-    } catch (err: any) {
-      setPushFeedback({ tone: 'error', text: err?.message || 'परीक्षण पठाउन सकिएन।' });
-    } finally {
-      setPushBusy(false);
-    }
-  };
-
   return (
     <div ref={anchorRef} className="relative">
       <button
@@ -221,26 +201,15 @@ export const NotificationBell: React.FC = () => {
                   <BellRing size={13} />
                   पुश सूचना सक्रिय छ
                 </span>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={handleSendTest}
-                    disabled={pushBusy}
-                    className="flex items-center gap-1 rounded border border-stone-200 bg-white px-2 py-1 text-[10px] font-semibold text-stone-700 hover:bg-stone-100 disabled:opacity-50"
-                  >
-                    <Send size={10} />
-                    परीक्षण
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleDisablePush}
-                    disabled={pushBusy}
-                    className="flex items-center gap-1 rounded border border-stone-200 bg-white px-2 py-1 text-[10px] font-semibold text-rose-600 hover:bg-rose-50 disabled:opacity-50"
-                  >
-                    <BellOff size={10} />
-                    बन्द
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={handleDisablePush}
+                  disabled={pushBusy}
+                  className="flex items-center gap-1 rounded border border-stone-200 bg-white px-2 py-1 text-[10px] font-semibold text-rose-600 hover:bg-rose-50 disabled:opacity-50"
+                >
+                  <BellOff size={10} />
+                  बन्द
+                </button>
               </div>
             ) : permission === 'denied' ? (
               <p className="text-[11px] text-rose-700">

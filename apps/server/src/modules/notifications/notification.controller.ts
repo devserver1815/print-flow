@@ -83,16 +83,6 @@ export class NotificationController {
       return sendError(res, err?.message || 'Failed to remove push subscription', 400);
     }
   }
-
-  public async sendTestPush(req: Request, res: Response) {
-    try {
-      if (!req.user) return sendError(res, 'Authentication required', 401);
-      const result = await notificationService.sendTestPush(req.user.id);
-      return sendSuccess(res, result);
-    } catch (err: any) {
-      return sendError(res, err?.message || 'Failed to send test push', 500);
-    }
-  }
 }
 
 export const notificationController = new NotificationController();
