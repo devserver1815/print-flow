@@ -716,7 +716,7 @@ export class PrintOpsService {
           );
       } else if (ev.type === 'order_completed') {
         void notificationService
-          .resolveCompletionRecipients(ev.previousDepartmentCode, ev.previousAssigneeId)
+          .resolveCompletionRecipients(ev.previousDepartmentCode, ev.previousAssigneeId, ev.orderId)
           .then((recipients) =>
             notificationService.notifyUsers(
               recipients,
@@ -1116,7 +1116,7 @@ export class PrintOpsService {
         })
       );
       void notificationService
-        .resolveCompletionRecipients(parent.currentDepartmentCode, parent.assignedToEmployeeId)
+        .resolveCompletionRecipients(parent.currentDepartmentCode, parent.assignedToEmployeeId, parent.id)
         .then((recipients) =>
           notificationService.notifyUsers(
             recipients,
@@ -1165,6 +1165,22 @@ export class PrintOpsService {
               toStatus: 'completed',
             })
           );
+          void notificationService
+            .resolveCompletionRecipients(parent.currentDepartmentCode, parent.assignedToEmployeeId, parent.id)
+            .then((recipients) =>
+              notificationService.notifyUsers(
+                recipients,
+                {
+                  type: 'task_completed',
+                  title: 'मूल अर्डर स्वतः सम्पन्न भयो',
+                  message: `आंशिक डिस्प्याच पूरा भएकाले अर्डर ${parent.orderNumber} (${parent.jobTitle}) सम्पन्न भयो।`,
+                  orderId: parent.id,
+                  actionUrl: `/orders/${parent.id}`,
+                  departmentCode: parent.currentDepartmentCode,
+                },
+                null
+              )
+            );
         }
       }
     } catch {
@@ -1376,6 +1392,25 @@ export class PrintOpsService {
       // If this order is a partial order, automatically complete the main order if quantities and items are fulfilled!
       if (order.parentOrderId) {
         await this.checkAndFulfillParentOrder(order.parentOrderId, manager, actor.name, createdByUserId || undefined);
+      }
+
+      if (isFullyDispatched && priorStatus !== 'completed') {
+        void notificationService
+          .resolveCompletionRecipients(order.currentDepartmentCode, order.assignedToEmployeeId, order.id)
+          .then((recipients) =>
+            notificationService.notifyUsers(
+              recipients,
+              {
+                type: 'task_completed',
+                title: 'अर्डर सम्पन्न भयो (डिस्प्याच पूरा)',
+                message: `अर्डर ${order.orderNumber} (${order.jobTitle}) पूर्ण रूपमा डिस्प्याच भई सम्पन्न भएको छ।`,
+                orderId: order.id,
+                actionUrl: `/orders/${order.id}`,
+                departmentCode: order.currentDepartmentCode,
+              },
+              createdByUserId || null
+            )
+          );
       }
 
       return savedDispatch;

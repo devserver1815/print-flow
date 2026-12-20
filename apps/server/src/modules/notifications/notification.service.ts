@@ -4,6 +4,7 @@ import { AppDataSource, isDatabaseConnected } from '../../database/data-source';
 import { env } from '../../config/env.config';
 import { EmployeeEntity } from '../payroll/employee.entity';
 import { DepartmentEntity } from '../settings/department.entity';
+import { OrderActivityEntity } from '../print-ops/order-activity.entity';
 import { NotificationEntity, NotificationType } from './notification.entity';
 import { PushSubscriptionEntity } from './push-subscription.entity';
 
@@ -123,6 +124,23 @@ export class NotificationService {
     return result.affected || 0;
   }
 
+  public async deleteNotification(userId: string, notificationId: string): Promise<boolean> {
+    if (!isDatabaseConnected) return false;
+    const result = await AppDataSource.getRepository(NotificationEntity).delete({
+      id: notificationId,
+      recipientUserId: userId,
+    });
+    return (result.affected || 0) > 0;
+  }
+
+  public async clearAllForUser(userId: string): Promise<number> {
+    if (!isDatabaseConnected) return 0;
+    const result = await AppDataSource.getRepository(NotificationEntity).delete({
+      recipientUserId: userId,
+    });
+    return result.affected || 0;
+  }
+
   public async saveSubscription(
     userId: string,
     input: PushSubscriptionInput
@@ -195,6 +213,7 @@ export class NotificationService {
     const qb = employeeRepo
       .createQueryBuilder('emp')
       .leftJoinAndSelect('emp.department', 'dept')
+      .leftJoinAndSelect('emp.roleRecord', 'roleRec')
       .where('emp.is_active = true');
 
     const conditions: string[] = [];
@@ -204,9 +223,11 @@ export class NotificationService {
       conditions.push('dept.code = :deptCode');
       params.deptCode = departmentCode;
       conditions.push('emp.role = :deptCode');
+      conditions.push('roleRec.code = :deptCode');
     }
     if (requiredRole) {
       conditions.push('emp.role = :requiredRole');
+      conditions.push('roleRec.code = :requiredRole');
       params.requiredRole = requiredRole;
     }
 
@@ -223,11 +244,15 @@ export class NotificationService {
 
   /**
    * Resolve active employees who should know about order completion:
-   * previous assignee, current department head, and active admins.
+   * - previous assignee
+   * - current department head
+   * - every user who created or assigned the order (from order_activities)
+   * - all active admin users (via role or roleRecord.code)
    */
   public async resolveCompletionRecipients(
     departmentCode?: string | null,
-    previousAssigneeId?: string | null
+    previousAssigneeId?: string | null,
+    orderId?: string | null
   ): Promise<string[]> {
     if (!isDatabaseConnected) return [];
 
@@ -245,10 +270,30 @@ export class NotificationService {
       }
     }
 
-    const admins = await AppDataSource.getRepository(EmployeeEntity).find({
-      where: { role: 'admin', isActive: true },
-      select: ['id'],
-    });
+    // Include whoever created the order or assigned the task
+    if (orderId) {
+      const activities = await AppDataSource.getRepository(OrderActivityEntity)
+        .createQueryBuilder('act')
+        .select(['act.actorUserId'])
+        .where('act.order_id = :orderId', { orderId })
+        .andWhere("act.activity_type IN ('task_assigned', 'order_created')")
+        .andWhere('act.actor_user_id IS NOT NULL')
+        .getMany();
+      for (const act of activities) {
+        if (act.actorUserId) {
+          recipientIds.add(act.actorUserId);
+        }
+      }
+    }
+
+    // Include all active admins (both legacy role column and linked roleRecord)
+    const admins = await AppDataSource.getRepository(EmployeeEntity)
+      .createQueryBuilder('emp')
+      .leftJoin('emp.roleRecord', 'roleRec')
+      .select(['emp.id'])
+      .where('emp.is_active = true')
+      .andWhere("(emp.role = 'admin' OR roleRec.code = 'admin')")
+      .getMany();
     for (const admin of admins) {
       recipientIds.add(admin.id);
     }

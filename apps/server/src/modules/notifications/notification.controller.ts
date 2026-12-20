@@ -52,6 +52,27 @@ export class NotificationController {
     }
   }
 
+  public async deleteNotification(req: Request, res: Response) {
+    try {
+      if (!req.user) return sendError(res, 'Authentication required', 401);
+      const deleted = await notificationService.deleteNotification(req.user.id, req.params.id);
+      if (!deleted) return sendError(res, 'Notification not found', 404);
+      return sendSuccess(res, { deleted: true });
+    } catch (err: any) {
+      return sendError(res, err?.message || 'Failed to delete notification', 500);
+    }
+  }
+
+  public async clearAllNotifications(req: Request, res: Response) {
+    try {
+      if (!req.user) return sendError(res, 'Authentication required', 401);
+      const deletedCount = await notificationService.clearAllForUser(req.user.id);
+      return sendSuccess(res, { deletedCount });
+    } catch (err: any) {
+      return sendError(res, err?.message || 'Failed to clear notifications', 500);
+    }
+  }
+
   public getVapidPublicKey(_req: Request, res: Response) {
     return sendSuccess(res, notificationService.getVapidPublicKey());
   }

@@ -731,6 +731,14 @@ export const api = {
     fetchJson<{ updatedCount: number }>(`${BASE_URL}/notifications/read-all`, {
       method: 'PATCH',
     }),
+  deleteNotification: (id: string) =>
+    fetchJson<{ deleted: boolean }>(`${BASE_URL}/notifications/${id}`, {
+      method: 'DELETE',
+    }),
+  clearAllNotifications: () =>
+    fetchJson<{ deletedCount: number }>(`${BASE_URL}/notifications`, {
+      method: 'DELETE',
+    }),
   getVapidPublicKey: () =>
     fetchJson<{ enabled: boolean; publicKey: string | null }>(`${BASE_URL}/notifications/push/vapid-public-key`),
   subscribePush: (subscription: PushSubscriptionJSON) =>

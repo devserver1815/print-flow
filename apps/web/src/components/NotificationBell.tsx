@@ -12,6 +12,7 @@ import {
   Layers,
   Loader2,
   Smartphone,
+  Trash2,
 } from 'lucide-react';
 import { api, NotificationItem } from '../services/api';
 import { AnchoredDropdown } from './AnchoredDropdown';
@@ -49,6 +50,132 @@ function renderNotificationIcon(type: NotificationItem['type']) {
       return <Bell size={15} className="text-stone-500" />;
   }
 }
+
+interface SwipeableNotificationRowProps {
+  item: NotificationItem;
+  onSelect: (item: NotificationItem) => void;
+  onDelete: (id: string) => void;
+  deleting: boolean;
+}
+
+const SWIPE_DELETE_THRESHOLD = 72;
+
+const SwipeableNotificationRow: React.FC<SwipeableNotificationRowProps> = ({
+  item,
+  onSelect,
+  onDelete,
+  deleting,
+}) => {
+  const [offsetX, setOffsetX] = useState(0);
+  const [dragging, setDragging] = useState(false);
+  const startXRef = useRef<number | null>(null);
+  const movedRef = useRef(false);
+
+  const handleTouchStart = (e: React.TouchEvent) => {
+    startXRef.current = e.touches[0].clientX;
+    movedRef.current = false;
+    setDragging(true);
+  };
+
+  const handleTouchMove = (e: React.TouchEvent) => {
+    if (startXRef.current === null) return;
+    const delta = e.touches[0].clientX - startXRef.current;
+    if (Math.abs(delta) > 6) movedRef.current = true;
+    // Allow left swipe only
+    if (delta < 0) {
+      setOffsetX(Math.max(delta, -120));
+    } else {
+      setOffsetX(0);
+    }
+  };
+
+  const handleTouchEnd = () => {
+    setDragging(false);
+    startXRef.current = null;
+    if (offsetX <= -SWIPE_DELETE_THRESHOLD) {
+      onDelete(item.id);
+    } else {
+      setOffsetX(0);
+    }
+  };
+
+  const handleRowClick = () => {
+    if (movedRef.current) {
+      movedRef.current = false;
+      return;
+    }
+    onSelect(item);
+  };
+
+  return (
+    <div className="relative overflow-hidden bg-rose-600">
+      {/* Swipe background */}
+      <div className="pointer-events-none absolute inset-y-0 right-0 flex w-24 items-center justify-end gap-1.5 pr-4 text-[11px] font-semibold text-white">
+        <Trash2 size={14} />
+        हटाउनुहोस्
+      </div>
+
+      {/* Foreground row */}
+      <div
+        onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
+        onTouchEnd={handleTouchEnd}
+        onTouchCancel={handleTouchEnd}
+        style={{
+          transform: `translateX(${offsetX}px)`,
+          transition: dragging ? 'none' : 'transform 180ms ease-out',
+        }}
+        className={`group flex w-full items-start gap-2.5 px-4 py-3 text-left transition-colors ${
+          item.isRead ? 'bg-white hover:bg-stone-50' : 'bg-teal-50/60 hover:bg-teal-50'
+        }`}
+      >
+        <button
+          type="button"
+          onClick={handleRowClick}
+          className="flex min-w-0 flex-1 items-start gap-3 text-left focus:outline-none"
+        >
+          <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-stone-200 bg-white">
+            {renderNotificationIcon(item.type)}
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-start justify-between gap-2">
+              <p
+                className={`text-xs leading-snug ${
+                  item.isRead ? 'font-medium text-stone-700' : 'font-bold text-stone-900'
+                }`}
+              >
+                {item.title}
+              </p>
+              {!item.isRead && (
+                <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-teal-600" />
+              )}
+            </div>
+            <p className="mt-0.5 text-[11px] leading-relaxed text-stone-600">
+              {item.message}
+            </p>
+            <p className="mt-1 text-[10px] font-medium text-stone-400">
+              {formatRelativeTime(item.createdAt)}
+            </p>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onDelete(item.id);
+          }}
+          disabled={deleting}
+          aria-label="सूचना हटाउनुहोस्"
+          title="हटाउनुहोस्"
+          className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded text-stone-400 transition-colors hover:bg-rose-50 hover:text-rose-600 focus:outline-none disabled:opacity-40"
+        >
+          <Trash2 size={13} />
+        </button>
+      </div>
+    </div>
+  );
+};
 
 export const NotificationBell: React.FC = () => {
   const navigate = useNavigate();
@@ -90,6 +217,20 @@ export const NotificationBell: React.FC = () => {
 
   const markAllReadMutation = useMutation({
     mutationFn: () => api.markAllNotificationsRead(),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['notifications'] });
+    },
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: (id: string) => api.deleteNotification(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['notifications'] });
+    },
+  });
+
+  const clearAllMutation = useMutation({
+    mutationFn: () => api.clearAllNotifications(),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['notifications'] });
     },
@@ -160,30 +301,44 @@ export const NotificationBell: React.FC = () => {
         anchorRef={anchorRef}
         open={open}
         onClose={closeMenu}
-        width={352}
-        maxHeight={480}
+        width={360}
+        maxHeight={490}
         align="end"
       >
         <div className="flex min-h-0 flex-1 flex-col bg-white">
           {/* Header */}
-          <div className="flex items-center justify-between border-b border-stone-200 px-4 py-3">
-            <div>
+          <div className="flex items-center justify-between gap-2 border-b border-stone-200 px-4 py-3">
+            <div className="min-w-0">
               <h3 className="text-sm font-bold text-stone-900">सूचनाहरू</h3>
               <p className="text-[11px] text-stone-500">
                 {unreadCount > 0 ? `${unreadCount} नपढिएका सूचना` : 'सबै सूचना पढिएका छन्'}
               </p>
             </div>
-            {unreadCount > 0 && (
-              <button
-                type="button"
-                onClick={() => markAllReadMutation.mutate()}
-                disabled={markAllReadMutation.isPending}
-                className="flex items-center gap-1 rounded px-2 py-1 text-[11px] font-semibold text-teal-700 transition-colors hover:bg-teal-50 disabled:opacity-50"
-              >
-                <CheckCheck size={13} />
-                सबै पढियो
-              </button>
-            )}
+            <div className="flex shrink-0 items-center gap-1">
+              {unreadCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => markAllReadMutation.mutate()}
+                  disabled={markAllReadMutation.isPending}
+                  className="flex items-center gap-1 rounded px-2 py-1 text-[11px] font-semibold text-teal-700 transition-colors hover:bg-teal-50 disabled:opacity-50"
+                >
+                  <CheckCheck size={13} />
+                  सबै पढियो
+                </button>
+              )}
+              {items.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => clearAllMutation.mutate()}
+                  disabled={clearAllMutation.isPending}
+                  title="सबै सूचना हटाउनुहोस्"
+                  className="flex items-center gap-1 rounded px-2 py-1 text-[11px] font-semibold text-rose-600 transition-colors hover:bg-rose-50 disabled:opacity-50"
+                >
+                  <Trash2 size={12} />
+                  सबै हटाउनुहोस्
+                </button>
+              )}
+            </div>
           </div>
 
           {/* Push status / controls */}
@@ -257,38 +412,13 @@ export const NotificationBell: React.FC = () => {
               </div>
             ) : (
               items.map((item) => (
-                <button
+                <SwipeableNotificationRow
                   key={item.id}
-                  type="button"
-                  onClick={() => handleItemClick(item)}
-                  className={`flex w-full items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-stone-50 ${
-                    item.isRead ? 'bg-white' : 'bg-teal-50/40'
-                  }`}
-                >
-                  <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-stone-200 bg-white">
-                    {renderNotificationIcon(item.type)}
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-start justify-between gap-2">
-                      <p
-                        className={`text-xs leading-snug ${
-                          item.isRead ? 'font-medium text-stone-700' : 'font-bold text-stone-900'
-                        }`}
-                      >
-                        {item.title}
-                      </p>
-                      {!item.isRead && (
-                        <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-teal-600" />
-                      )}
-                    </div>
-                    <p className="mt-0.5 text-[11px] leading-relaxed text-stone-600">
-                      {item.message}
-                    </p>
-                    <p className="mt-1 text-[10px] font-medium text-stone-400">
-                      {formatRelativeTime(item.createdAt)}
-                    </p>
-                  </div>
-                </button>
+                  item={item}
+                  onSelect={handleItemClick}
+                  onDelete={(id) => deleteMutation.mutate(id)}
+                  deleting={deleteMutation.isPending && deleteMutation.variables === item.id}
+                />
               ))
             )}
           </div>
