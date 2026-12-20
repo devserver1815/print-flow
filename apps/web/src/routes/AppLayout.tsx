@@ -2,6 +2,7 @@ import React from 'react';
 import { Outlet } from 'react-router-dom';
 import { Sidebar } from '../components/Sidebar';
 import { Navbar } from '../components/Navbar';
+import { NotificationPermissionPrompt } from '../components/NotificationPermissionPrompt';
 
 export const AppLayout: React.FC = () => {
   return (
@@ -16,6 +17,7 @@ export const AppLayout: React.FC = () => {
           <Outlet />
         </main>
       </div>
+      <NotificationPermissionPrompt />
     </div>
   );
 };

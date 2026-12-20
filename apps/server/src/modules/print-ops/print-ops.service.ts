@@ -14,6 +14,7 @@ import { OrderEditLogEntity, OrderFieldChange } from './order-edit-log.entity';
 import { DispatchOrderEntity } from './dispatch-order.entity';
 import { OrderBillStatusEntity, OrderBillStatusValue } from './order-bill-status.entity';
 import { CompanyEntity } from '../settings/company.entity';
+import { notificationService } from '../notifications/notification.service';
 
 const isValidUuid = (value?: string): boolean =>
   typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
@@ -346,10 +347,14 @@ export class PrintOpsService {
       if (data.companyId !== undefined) {
         order.companyId = data.companyId || null;
       }
+      let newlyAssignedEmployeeId: string | null = null;
       if (data.assignedToEmployeeId !== undefined || data.assignedToName !== undefined) {
         if (data.assignedToEmployeeId && isValidUuid(data.assignedToEmployeeId)) {
           const emp = await manager.getRepository(EmployeeEntity).findOne({ where: { id: data.assignedToEmployeeId } });
           if (emp) {
+            if (emp.id !== order.assignedToEmployeeId) {
+              newlyAssignedEmployeeId = emp.id;
+            }
             order.assignedToEmployeeId = emp.id;
             order.assignedToName = emp.nameNepali;
           }
@@ -413,6 +418,20 @@ export class PrintOpsService {
       }
 
       await orderRepo.save(order);
+      if (newlyAssignedEmployeeId) {
+        void notificationService.notifyUsers(
+          [newlyAssignedEmployeeId],
+          {
+            type: 'task_assigned',
+            title: 'तपाईंलाई काम तोकियो',
+            message: `अर्डर ${order.orderNumber} (${order.jobTitle}) तपाईंलाई तोकिएको छ।`,
+            orderId: order.id,
+            actionUrl: `/orders/${order.id}`,
+            departmentCode: order.currentDepartmentCode,
+          },
+          actor.id
+        );
+      }
       return this.getOrderWithRelations(order.id);
     });
   }
@@ -500,7 +519,22 @@ export class PrintOpsService {
       }
       return saved.id;
     });
-    return this.getOrderWithRelations(orderId);
+    const createdOrder = await this.getOrderWithRelations(orderId);
+    if (createdOrder.assignedToEmployeeId) {
+      void notificationService.notifyUsers(
+        [createdOrder.assignedToEmployeeId],
+        {
+          type: 'task_assigned',
+          title: 'नयाँ काम तोकियो',
+          message: `अर्डर ${createdOrder.orderNumber} (${createdOrder.jobTitle}) तपाईंलाई तोकिएको छ।`,
+          orderId: createdOrder.id,
+          actionUrl: `/orders/${createdOrder.id}`,
+          departmentCode: createdOrder.currentDepartmentCode,
+        },
+        actor.id
+      );
+    }
+    return createdOrder;
   }
 
   async recordDraftedItem(type: DraftedItemType, title: string, detail?: Record<string, any>, orderNumber?: string) {
@@ -583,7 +617,19 @@ export class PrintOpsService {
   async moveOrderToNextDepartment(id: string, user?: AuthUser): Promise<JobOrderEntity> {
     requireDatabase();
     const actor = requireUser(user);
-    await AppDataSource.transaction(async (manager) => {
+    type MovedEvent = {
+      type: 'process_moved' | 'order_completed';
+      orderNumber: string;
+      jobTitle: string;
+      orderId: string;
+      nextDepartmentCode?: string;
+      nextDepartmentName?: string;
+      nextRequiredRole?: string | null;
+      previousDepartmentCode: string;
+      previousAssigneeId?: string | null;
+    };
+
+    const movedEvent: MovedEvent | null = await AppDataSource.transaction(async (manager): Promise<MovedEvent | null> => {
       const repository = manager.getRepository(JobOrderEntity);
       const order = await repository.findOne({ where: { id }, lock: { mode: 'pessimistic_write' } });
       if (!order) throw new Error('Order not found');
@@ -606,17 +652,37 @@ export class PrintOpsService {
       const nextStep = steps[currentIndex + 1];
       let activityType: OrderActivityType;
       let message: string;
+      let event: MovedEvent;
       if (nextStep) {
         order.currentDepartmentCode = nextStep.department.code;
         order.stage = this.stageForDepartment(nextStep.department);
         order.status = 'open';
         activityType = 'department_moved';
         message = 'काम कार्यप्रवाहको अर्को विभागमा पठाइयो।';
+        event = {
+          type: 'process_moved',
+          orderId: order.id,
+          orderNumber: order.orderNumber,
+          jobTitle: order.jobTitle,
+          nextDepartmentCode: nextStep.department.code,
+          nextDepartmentName: nextStep.department.nameNepali,
+          nextRequiredRole: nextStep.requiredRole || null,
+          previousDepartmentCode: previousDepartment,
+          previousAssigneeId: previousAssignee,
+        };
       } else {
         order.status = 'completed';
         order.stage = 'सम्पन्न';
         activityType = 'order_completed';
         message = 'अन्तिम कार्यप्रवाह चरणमा अर्डर सम्पन्न गरियो।';
+        event = {
+          type: 'order_completed',
+          orderId: order.id,
+          orderNumber: order.orderNumber,
+          jobTitle: order.jobTitle,
+          previousDepartmentCode: previousDepartment,
+          previousAssigneeId: previousAssignee,
+        };
       }
       order.assignedToEmployeeId = null;
       order.assignedToName = null;
@@ -627,7 +693,46 @@ export class PrintOpsService {
         fromDepartment: previousDepartment, toDepartment: nextStep?.department.code,
         fromStatus: previousStatus, toStatus: order.status,
       }));
+      return event;
     });
+    if (movedEvent) {
+      const ev = movedEvent;
+      if (ev.type === 'process_moved' && ev.nextDepartmentCode) {
+        void notificationService
+          .resolveDepartmentRecipients(ev.nextDepartmentCode, ev.nextRequiredRole)
+          .then((recipients) =>
+            notificationService.notifyUsers(
+              recipients,
+              {
+                type: 'process_moved',
+                title: `नयाँ काम प्राप्त भयो (${ev.nextDepartmentName || ev.nextDepartmentCode})`,
+                message: `अर्डर ${ev.orderNumber} (${ev.jobTitle}) तपाईंको विभागमा पठाइएको छ।`,
+                orderId: ev.orderId,
+                actionUrl: `/orders/${ev.orderId}`,
+                departmentCode: ev.nextDepartmentCode,
+              },
+              actor.id
+            )
+          );
+      } else if (ev.type === 'order_completed') {
+        void notificationService
+          .resolveCompletionRecipients(ev.previousDepartmentCode, ev.previousAssigneeId)
+          .then((recipients) =>
+            notificationService.notifyUsers(
+              recipients,
+              {
+                type: 'task_completed',
+                title: 'अर्डर सम्पन्न भयो',
+                message: `अर्डर ${ev.orderNumber} (${ev.jobTitle}) सफलतापूर्वक सम्पन्न भएको छ।`,
+                orderId: ev.orderId,
+                actionUrl: `/orders/${ev.orderId}`,
+                departmentCode: ev.previousDepartmentCode,
+              },
+              actor.id
+            )
+          );
+      }
+    }
     return this.getOrderWithRelations(id);
   }
 
@@ -748,6 +853,23 @@ export class PrintOpsService {
 
       childId = savedChild.id;
       await queryRunner.commitTransaction();
+
+      void notificationService
+        .resolveDepartmentRecipients(nextStep.department.code, nextStep.requiredRole || null)
+        .then((recipients) =>
+          notificationService.notifyUsers(
+            recipients,
+            {
+              type: 'partial_received',
+              title: `आंशिक ब्याच प्राप्त भयो (${nextStep.department.nameNepali})`,
+              message: `आंशिक ब्याच ${savedChild.orderNumber} (${savedChild.quantity} थान) तपाईंको विभागमा पठाइएको छ।`,
+              orderId: savedChild.id,
+              actionUrl: `/orders/${savedChild.id}`,
+              departmentCode: nextStep.department.code,
+            },
+            actor.id
+          )
+        );
     } catch (error) {
       if (queryRunner.isTransactionActive) await queryRunner.rollbackTransaction();
       throw error;
@@ -775,7 +897,15 @@ export class PrintOpsService {
       throw new Error('A valid employee is required');
     }
 
-    await AppDataSource.transaction(async (manager) => {
+    type AssignedEvent = {
+      employeeId: string;
+      orderId: string;
+      orderNumber: string;
+      jobTitle: string;
+      departmentCode: string;
+    };
+
+    const assignedEvent: AssignedEvent | null = await AppDataSource.transaction(async (manager): Promise<AssignedEvent | null> => {
       let employee: EmployeeEntity | null = null;
       if (employeeId) {
         employee = await manager.getRepository(EmployeeEntity).findOne({
@@ -791,9 +921,17 @@ export class PrintOpsService {
       if (order.status === 'completed') throw new Error('A completed order cannot be assigned');
 
       const previousStatus = order.status;
+      let event: AssignedEvent | null = null;
       if (employee) {
         order.assignedToEmployeeId = employee.id;
         order.assignedToName = employee.nameNepali;
+        event = {
+          employeeId: employee.id,
+          orderId: order.id,
+          orderNumber: order.orderNumber,
+          jobTitle: order.jobTitle,
+          departmentCode: order.currentDepartmentCode,
+        };
       } else {
         order.assignedToEmployeeId = null;
         order.assignedToName = assignedToNameInput || null;
@@ -811,7 +949,23 @@ export class PrintOpsService {
         fromStatus: previousStatus,
         toStatus: order.status,
       }));
+      return event;
     });
+    if (assignedEvent) {
+      const ev = assignedEvent;
+      void notificationService.notifyUsers(
+        [ev.employeeId],
+        {
+          type: 'task_assigned',
+          title: 'तपाईंलाई काम तोकियो',
+          message: `अर्डर ${ev.orderNumber} (${ev.jobTitle}) तपाईंलाई तोकिएको छ।`,
+          orderId: ev.orderId,
+          actionUrl: `/orders/${ev.orderId}`,
+          departmentCode: ev.departmentCode,
+        },
+        actor.id
+      );
+    }
     return this.getOrderWithRelations(id);
   }
 
@@ -961,6 +1115,22 @@ export class PrintOpsService {
           toStatus: 'completed',
         })
       );
+      void notificationService
+        .resolveCompletionRecipients(parent.currentDepartmentCode, parent.assignedToEmployeeId)
+        .then((recipients) =>
+          notificationService.notifyUsers(
+            recipients,
+            {
+              type: 'task_completed',
+              title: 'मूल अर्डर स्वतः सम्पन्न भयो',
+              message: `आंशिक डिस्प्याच पूरा भएकाले अर्डर ${parent.orderNumber} (${parent.jobTitle}) सम्पन्न भयो।`,
+              orderId: parent.id,
+              actionUrl: `/orders/${parent.id}`,
+              departmentCode: parent.currentDepartmentCode,
+            },
+            actorId || null
+          )
+        );
       return true;
     }
     return false;

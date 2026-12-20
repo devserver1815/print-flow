@@ -1,6 +1,6 @@
 import React, { useState, useRef, useCallback } from 'react';
 import { useMutation } from '@tanstack/react-query';
-import { Bell, Search, Activity, LogOut, User, ShieldCheck, Settings as SettingsIcon } from 'lucide-react';
+import { Search, Activity, LogOut, User, ShieldCheck, Settings as SettingsIcon } from 'lucide-react';
 import { t } from '../locales/i18n';
 import { useAuth } from '../context/AuthContext';
 import { Modal } from './Modal';
@@ -8,6 +8,7 @@ import { Input } from './Input';
 import { Button } from './Button';
 import { api } from '../services/api';
 import { AnchoredDropdown } from './AnchoredDropdown';
+import { NotificationBell } from './NotificationBell';
 
 export const Navbar: React.FC = () => {
   const { user, logout } = useAuth();
@@ -57,10 +58,7 @@ export const Navbar: React.FC = () => {
           <span>{t.nav.systemStatus}: अनलाइन</span>
         </div>
 
-        <button className="p-2 text-stone-500 hover:text-stone-800 hover:bg-stone-100 rounded-none transition-colors relative">
-          <Bell size={18} />
-          <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-rose-500 rounded-full ring-2 ring-white"></span>
-        </button>
+        <NotificationBell />
 
         {/* Authenticated User Menu (No simulation dropdown) */}
         <div ref={profileAnchorRef} className="relative pl-3 border-l border-stone-200 flex items-center">

@@ -1,0 +1,330 @@
+import React, { useState, useRef, useCallback, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import {
+  Bell,
+  BellOff,
+  BellRing,
+  CheckCheck,
+  ArrowRightLeft,
+  CheckCircle2,
+  ClipboardList,
+  Layers,
+  Loader2,
+  Send,
+  Smartphone,
+} from 'lucide-react';
+import { api, NotificationItem } from '../services/api';
+import { AnchoredDropdown } from './AnchoredDropdown';
+import {
+  getNotificationPermission,
+  getPushSupportState,
+  subscribeToWebPush,
+  unsubscribeFromWebPush,
+  getCurrentPushSubscription,
+} from '../utils/pushNotifications';
+
+function formatRelativeTime(isoDate: string): string {
+  const diffMs = Date.now() - new Date(isoDate).getTime();
+  const minutes = Math.floor(diffMs / 60_000);
+  if (minutes < 1) return 'भर्खरै';
+  if (minutes < 60) return `${minutes} मिनेट अघि`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} घण्टा अघि`;
+  const days = Math.floor(hours / 24);
+  if (days === 1) return 'हिजो';
+  return `${days} दिन अघि`;
+}
+
+function renderNotificationIcon(type: NotificationItem['type']) {
+  switch (type) {
+    case 'task_assigned':
+      return <ClipboardList size={15} className="text-teal-600" />;
+    case 'task_completed':
+      return <CheckCircle2 size={15} className="text-emerald-600" />;
+    case 'process_moved':
+      return <ArrowRightLeft size={15} className="text-sky-600" />;
+    case 'partial_received':
+      return <Layers size={15} className="text-amber-600" />;
+    default:
+      return <Bell size={15} className="text-stone-500" />;
+  }
+}
+
+export const NotificationBell: React.FC = () => {
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const anchorRef = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  const [pushSubscribed, setPushSubscribed] = useState(false);
+  const [pushBusy, setPushBusy] = useState(false);
+  const [pushFeedback, setPushFeedback] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
+
+  const closeMenu = useCallback(() => setOpen(false), []);
+
+  const supportState = getPushSupportState();
+  const permission = getNotificationPermission();
+
+  useEffect(() => {
+    let active = true;
+    getCurrentPushSubscription().then((sub) => {
+      if (active) setPushSubscribed(Boolean(sub) && getNotificationPermission() === 'granted');
+    });
+    return () => {
+      active = false;
+    };
+  }, [open]);
+
+  const { data, isLoading } = useQuery({
+    queryKey: ['notifications'],
+    queryFn: () => api.getNotifications({ limit: 25 }),
+    refetchInterval: 30_000,
+    refetchOnWindowFocus: true,
+  });
+
+  const markReadMutation = useMutation({
+    mutationFn: (id: string) => api.markNotificationRead(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['notifications'] });
+    },
+  });
+
+  const markAllReadMutation = useMutation({
+    mutationFn: () => api.markAllNotificationsRead(),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['notifications'] });
+    },
+  });
+
+  const items = data?.items || [];
+  const unreadCount = data?.unreadCount || 0;
+
+  const handleItemClick = (item: NotificationItem) => {
+    if (!item.isRead) {
+      markReadMutation.mutate(item.id);
+    }
+    setOpen(false);
+    if (item.actionUrl) {
+      navigate(item.actionUrl);
+    } else if (item.orderId) {
+      navigate(`/orders/${item.orderId}`);
+    }
+  };
+
+  const handleEnablePush = async () => {
+    setPushBusy(true);
+    setPushFeedback(null);
+    try {
+      const result = await subscribeToWebPush();
+      if (result.ok) {
+        setPushSubscribed(true);
+        setPushFeedback({ tone: 'ok', text: 'सूचना सफलतापूर्वक सक्रिय भयो।' });
+      } else {
+        setPushFeedback({ tone: 'error', text: result.reason || 'सूचना सक्रिय गर्न सकिएन।' });
+      }
+    } catch (err: any) {
+      setPushFeedback({ tone: 'error', text: err?.message || 'सूचना सक्रिय गर्न सकिएन।' });
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
+  const handleDisablePush = async () => {
+    setPushBusy(true);
+    setPushFeedback(null);
+    try {
+      await unsubscribeFromWebPush();
+      setPushSubscribed(false);
+      setPushFeedback({ tone: 'ok', text: 'यो डिभाइसको पुश सूचना बन्द गरियो।' });
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
+  const handleSendTest = async () => {
+    setPushBusy(true);
+    setPushFeedback(null);
+    try {
+      const res = await api.sendTestPush();
+      if (!res.enabled) {
+        setPushFeedback({ tone: 'error', text: 'सर्भरमा VAPID कुञ्जी कन्फिगर गरिएको छैन।' });
+      } else if (res.sent > 0) {
+        setPushFeedback({ tone: 'ok', text: 'परीक्षण सूचना पठाइयो!' });
+      } else {
+        setPushFeedback({ tone: 'error', text: 'सक्रिय डिभाइस सब्सक्रिप्सन भेटिएन।' });
+      }
+    } catch (err: any) {
+      setPushFeedback({ tone: 'error', text: err?.message || 'परीक्षण पठाउन सकिएन।' });
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
+  return (
+    <div ref={anchorRef} className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((prev) => !prev)}
+        aria-label="सूचनाहरू"
+        className="relative flex h-10 w-10 items-center justify-center rounded-none text-stone-600 transition-colors hover:bg-stone-100 hover:text-stone-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600"
+      >
+        <Bell size={18} />
+        {unreadCount > 0 && (
+          <span className="absolute right-1 top-1 flex min-w-[18px] h-[18px] items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-bold leading-none text-white ring-2 ring-white">
+            {unreadCount > 99 ? '99+' : unreadCount}
+          </span>
+        )}
+      </button>
+
+      <AnchoredDropdown
+        anchorRef={anchorRef}
+        open={open}
+        onClose={closeMenu}
+        width={352}
+        maxHeight={480}
+        align="end"
+      >
+        <div className="flex min-h-0 flex-1 flex-col bg-white">
+          {/* Header */}
+          <div className="flex items-center justify-between border-b border-stone-200 px-4 py-3">
+            <div>
+              <h3 className="text-sm font-bold text-stone-900">सूचनाहरू</h3>
+              <p className="text-[11px] text-stone-500">
+                {unreadCount > 0 ? `${unreadCount} नपढिएका सूचना` : 'सबै सूचना पढिएका छन्'}
+              </p>
+            </div>
+            {unreadCount > 0 && (
+              <button
+                type="button"
+                onClick={() => markAllReadMutation.mutate()}
+                disabled={markAllReadMutation.isPending}
+                className="flex items-center gap-1 rounded px-2 py-1 text-[11px] font-semibold text-teal-700 transition-colors hover:bg-teal-50 disabled:opacity-50"
+              >
+                <CheckCheck size={13} />
+                सबै पढियो
+              </button>
+            )}
+          </div>
+
+          {/* Push status / controls */}
+          <div className="border-b border-stone-100 bg-stone-50 px-4 py-2.5">
+            {supportState === 'ios-needs-pwa' ? (
+              <div className="flex items-start gap-2 text-[11px] text-amber-800">
+                <Smartphone size={14} className="mt-0.5 shrink-0 text-amber-600" />
+                <p>
+                  iPhone मा सूचना पाउन Safari को <strong>Share → Add to Home Screen</strong> बाट एप इन्स्टल गर्नुहोस्।
+                </p>
+              </div>
+            ) : pushSubscribed ? (
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-1.5 text-[11px] font-medium text-emerald-700">
+                  <BellRing size={13} />
+                  पुश सूचना सक्रिय छ
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={handleSendTest}
+                    disabled={pushBusy}
+                    className="flex items-center gap-1 rounded border border-stone-200 bg-white px-2 py-1 text-[10px] font-semibold text-stone-700 hover:bg-stone-100 disabled:opacity-50"
+                  >
+                    <Send size={10} />
+                    परीक्षण
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleDisablePush}
+                    disabled={pushBusy}
+                    className="flex items-center gap-1 rounded border border-stone-200 bg-white px-2 py-1 text-[10px] font-semibold text-rose-600 hover:bg-rose-50 disabled:opacity-50"
+                  >
+                    <BellOff size={10} />
+                    बन्द
+                  </button>
+                </div>
+              </div>
+            ) : permission === 'denied' ? (
+              <p className="text-[11px] text-rose-700">
+                ब्राउजरमा सूचना अवरुद्ध (Blocked) छ। ठेगाना बारको सेटिङबाट अनुमति खोल्नुहोस्।
+              </p>
+            ) : supportState === 'supported' ? (
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] text-stone-600">मोबाइल / ब्राउजर सूचना पाउनुहोस्</span>
+                <button
+                  type="button"
+                  onClick={handleEnablePush}
+                  disabled={pushBusy}
+                  className="flex items-center gap-1 rounded bg-teal-700 px-2.5 py-1 text-[11px] font-semibold text-white transition-colors hover:bg-teal-800 disabled:opacity-50"
+                >
+                  {pushBusy ? <Loader2 size={12} className="animate-spin" /> : <BellRing size={12} />}
+                  सक्रिय गर्नुहोस्
+                </button>
+              </div>
+            ) : (
+              <p className="text-[11px] text-stone-500">
+                इन-एप सूचनाहरू सक्रिय छन् (यो डिभाइस/कनेक्सनमा वेब पुश उपलब्ध छैन)।
+              </p>
+            )}
+            {pushFeedback && (
+              <p
+                className={`mt-1.5 text-[11px] font-medium ${
+                  pushFeedback.tone === 'ok' ? 'text-emerald-700' : 'text-rose-600'
+                }`}
+              >
+                {pushFeedback.text}
+              </p>
+            )}
+          </div>
+
+          {/* List */}
+          <div className="min-h-0 flex-1 divide-y divide-stone-100 overflow-y-auto">
+            {isLoading ? (
+              <div className="flex items-center justify-center py-10 text-stone-400">
+                <Loader2 size={18} className="animate-spin" />
+              </div>
+            ) : items.length === 0 ? (
+              <div className="px-4 py-10 text-center">
+                <Bell size={24} className="mx-auto mb-2 text-stone-300" />
+                <p className="text-xs font-medium text-stone-500">अहिले कुनै सूचना छैन।</p>
+              </div>
+            ) : (
+              items.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => handleItemClick(item)}
+                  className={`flex w-full items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-stone-50 ${
+                    item.isRead ? 'bg-white' : 'bg-teal-50/40'
+                  }`}
+                >
+                  <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-stone-200 bg-white">
+                    {renderNotificationIcon(item.type)}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-start justify-between gap-2">
+                      <p
+                        className={`text-xs leading-snug ${
+                          item.isRead ? 'font-medium text-stone-700' : 'font-bold text-stone-900'
+                        }`}
+                      >
+                        {item.title}
+                      </p>
+                      {!item.isRead && (
+                        <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-teal-600" />
+                      )}
+                    </div>
+                    <p className="mt-0.5 text-[11px] leading-relaxed text-stone-600">
+                      {item.message}
+                    </p>
+                    <p className="mt-1 text-[10px] font-medium text-stone-400">
+                      {formatRelativeTime(item.createdAt)}
+                    </p>
+                  </div>
+                </button>
+              ))
+            )}
+          </div>
+        </div>
+      </AnchoredDropdown>
+    </div>
+  );
+};

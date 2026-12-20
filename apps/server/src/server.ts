@@ -14,6 +14,8 @@ import { publicPrintOpsRouter } from './modules/print-ops/public-print-ops.route
 import { authRouter } from './modules/auth/auth.router';
 import { settingsRouter } from './modules/settings/settings.router';
 import { accountingRouter } from './modules/accounting/accounting.router';
+import { notificationsRouter } from './modules/notifications/notification.router';
+import { startNotificationCleanupScheduler } from './modules/notifications/notification.cleanup';
 import { sendSuccess } from './modules/common/response.util';
 
 export async function bootstrap() {
@@ -62,6 +64,7 @@ export async function bootstrap() {
   apiRouter.use('/setup', requireAuthentication, settingsRouter);
   apiRouter.use('/print-ops', requireAuthentication, printOpsRouter);
   apiRouter.use('/accounting', requireAuthentication, accountingRouter);
+  apiRouter.use('/notifications', requireAuthentication, notificationsRouter);
 
   // Mount API Router to /api/v1
   app.use('/api/v1', apiRouter);
@@ -86,6 +89,7 @@ export async function bootstrap() {
 
   // Start HTTP server
   const server = app.listen(env.port, () => {
+    startNotificationCleanupScheduler();
     console.log(`
 ================================================================
   🖨️  प्रिन्टफ्लो (PrintFlow) - ब्याकइन्ड सर्भर सफलतापूर्वक सुरु भयो

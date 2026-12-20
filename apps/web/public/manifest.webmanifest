@@ -1,0 +1,18 @@
+{
+  "name": "प्रिन्टफ्लो | PrintFlow",
+  "short_name": "PrintFlow",
+  "description": "छापाखाना तथा कार्यप्रवाह व्यवस्थापन प्रणाली",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#0f766e",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

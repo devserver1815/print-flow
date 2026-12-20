@@ -317,6 +317,28 @@ export interface Invoice {
   createdAt: string;
 }
 
+export interface NotificationItem {
+  id: string;
+  recipientUserId: string;
+  actorUserId?: string | null;
+  orderId?: string | null;
+  type: 'task_assigned' | 'task_completed' | 'process_moved' | 'partial_received';
+  title: string;
+  message: string;
+  actionUrl?: string | null;
+  departmentCode?: string | null;
+  isRead: boolean;
+  readAt?: string | null;
+  metadata?: Record<string, any> | null;
+  createdAt: string;
+}
+
+export interface NotificationsResponse {
+  items: NotificationItem[];
+  unreadCount: number;
+  total: number;
+}
+
 export interface AccountItem {
   id: string;
   accountNumber: string;
@@ -688,5 +710,41 @@ export const api = {
   deleteCompanyLogo: (id: string) =>
     fetchJson<Company>(`${BASE_URL}/settings/companies/${id}/logo`, {
       method: 'DELETE',
+    }),
+
+  // Notifications & Web Push
+  getNotifications: (params?: { limit?: number; offset?: number; unreadOnly?: boolean }) => {
+    const query = new URLSearchParams();
+    if (params?.limit) query.set('limit', String(params.limit));
+    if (params?.offset) query.set('offset', String(params.offset));
+    if (params?.unreadOnly) query.set('unreadOnly', 'true');
+    const qs = query.toString();
+    return fetchJson<NotificationsResponse>(`${BASE_URL}/notifications${qs ? `?${qs}` : ''}`);
+  },
+  getUnreadNotificationCount: () =>
+    fetchJson<{ unreadCount: number }>(`${BASE_URL}/notifications/unread-count`),
+  markNotificationRead: (id: string) =>
+    fetchJson<NotificationItem>(`${BASE_URL}/notifications/${id}/read`, {
+      method: 'PATCH',
+    }),
+  markAllNotificationsRead: () =>
+    fetchJson<{ updatedCount: number }>(`${BASE_URL}/notifications/read-all`, {
+      method: 'PATCH',
+    }),
+  getVapidPublicKey: () =>
+    fetchJson<{ enabled: boolean; publicKey: string | null }>(`${BASE_URL}/notifications/push/vapid-public-key`),
+  subscribePush: (subscription: PushSubscriptionJSON) =>
+    fetchJson<{ id: string; active: boolean }>(`${BASE_URL}/notifications/push/subscribe`, {
+      method: 'POST',
+      body: JSON.stringify(subscription),
+    }),
+  unsubscribePush: (endpoint: string) =>
+    fetchJson<{ removed: boolean }>(`${BASE_URL}/notifications/push/unsubscribe`, {
+      method: 'DELETE',
+      body: JSON.stringify({ endpoint }),
+    }),
+  sendTestPush: () =>
+    fetchJson<{ sent: number; failed: number; enabled: boolean }>(`${BASE_URL}/notifications/push/test`, {
+      method: 'POST',
     }),
 };

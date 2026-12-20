@@ -41,4 +41,17 @@ export const env = {
     synchronize: process.env.DB_SYNCHRONIZE !== 'false',
     logging: process.env.DB_LOGGING === 'true',
   },
+
+  webPush: {
+    enabled: process.env.WEB_PUSH_ENABLED !== 'false',
+    publicKey: (process.env.VAPID_PUBLIC_KEY || '').trim(),
+    privateKey: (process.env.VAPID_PRIVATE_KEY || '').trim(),
+    subject: (process.env.VAPID_SUBJECT || 'mailto:admin@topnepal.net').trim(),
+  },
+
+  notifications: {
+    cleanupEnabled: process.env.NOTIFICATION_CLEANUP_ENABLED !== 'false',
+    readRetentionDays: Math.max(1, parseInt(process.env.NOTIFICATION_READ_RETENTION_DAYS || '7', 10) || 7),
+    cleanupIntervalHours: Math.max(1, parseInt(process.env.NOTIFICATION_CLEANUP_INTERVAL_HOURS || '24', 10) || 24),
+  },
 };

@@ -9,6 +9,14 @@ import { env } from '../config/env.config';
 export const staticFileMiddleware = express.static(env.staticDir, {
   maxAge: env.isProduction ? '1d' : 0,
   index: 'index.html',
+  setHeaders(res, filePath) {
+    const fileName = path.basename(filePath);
+    if (fileName === 'sw.js' || fileName === 'manifest.webmanifest') {
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      res.setHeader('Pragma', 'no-cache');
+      res.setHeader('Expires', '0');
+    }
+  },
 });
 
 /**

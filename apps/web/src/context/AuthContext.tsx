@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { api, UserSession, UserRole, setActiveRole } from '../services/api';
+import { unsubscribeFromWebPush } from '../utils/pushNotifications';
 
 interface AuthContextType {
   user: UserSession | null;
@@ -67,6 +68,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const logout = async () => {
     try {
+      await unsubscribeFromWebPush().catch(() => {});
       await api.logout().catch(() => {});
     } finally {
       localStorage.removeItem('printflow_token');

@@ -26,6 +26,8 @@ import {
   CompanyMetadataEntity,
   CompanyChalaniSequenceEntity,
 } from '../modules/settings/company.entity';
+import { NotificationEntity } from '../modules/notifications/notification.entity';
+import { PushSubscriptionEntity } from '../modules/notifications/push-subscription.entity';
 
 export const dataSourceOptions: DataSourceOptions = {
   type: 'postgres',
@@ -63,6 +65,8 @@ export const dataSourceOptions: DataSourceOptions = {
     CompanyEntity,
     CompanyMetadataEntity,
     CompanyChalaniSequenceEntity,
+    NotificationEntity,
+    PushSubscriptionEntity,
     // TimecardEntity  — removed (table dropped by migration 1725720000000)
     // SalaryPayoutEntity — removed (table dropped by migration 1725720000000)
   ],
