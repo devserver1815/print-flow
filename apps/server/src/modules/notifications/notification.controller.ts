@@ -56,8 +56,7 @@ export class NotificationController {
     try {
       if (!req.user) return sendError(res, 'Authentication required', 401);
       const deleted = await notificationService.deleteNotification(req.user.id, req.params.id);
-      if (!deleted) return sendError(res, 'Notification not found', 404);
-      return sendSuccess(res, { deleted: true });
+      return sendSuccess(res, { deleted });
     } catch (err: any) {
       return sendError(res, err?.message || 'Failed to delete notification', 500);
     }

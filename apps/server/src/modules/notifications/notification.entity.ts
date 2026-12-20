@@ -4,10 +4,16 @@ import { EmployeeEntity } from '../payroll/employee.entity';
 import { JobOrderEntity } from '../print-ops/job-order.entity';
 
 export type NotificationType =
+  | 'order_created'
   | 'task_assigned'
+  | 'task_started'
   | 'task_completed'
+  | 'task_dropped'
   | 'process_moved'
-  | 'partial_received';
+  | 'partial_received'
+  | 'dispatch_generated'
+  | 'note_added'
+  | 'order_updated';
 
 @Entity('notifications')
 @Index('IDX_notifications_recipient_read_created', ['recipientUserId', 'isRead', 'createdAt'])

@@ -11,8 +11,14 @@ import {
   ClipboardList,
   Layers,
   Loader2,
+  MessageSquare,
+  Pencil,
+  PlayCircle,
+  PlusCircle,
+  RotateCcw,
   Smartphone,
   Trash2,
+  Truck,
 } from 'lucide-react';
 import { api, NotificationItem } from '../services/api';
 import { AnchoredDropdown } from './AnchoredDropdown';
@@ -38,14 +44,26 @@ function formatRelativeTime(isoDate: string): string {
 
 function renderNotificationIcon(type: NotificationItem['type']) {
   switch (type) {
+    case 'order_created':
+      return <PlusCircle size={15} className="text-indigo-600" />;
     case 'task_assigned':
       return <ClipboardList size={15} className="text-teal-600" />;
+    case 'task_started':
+      return <PlayCircle size={15} className="text-sky-600" />;
     case 'task_completed':
       return <CheckCircle2 size={15} className="text-emerald-600" />;
+    case 'task_dropped':
+      return <RotateCcw size={15} className="text-rose-600" />;
     case 'process_moved':
       return <ArrowRightLeft size={15} className="text-sky-600" />;
     case 'partial_received':
       return <Layers size={15} className="text-amber-600" />;
+    case 'dispatch_generated':
+      return <Truck size={15} className="text-emerald-700" />;
+    case 'note_added':
+      return <MessageSquare size={15} className="text-violet-600" />;
+    case 'order_updated':
+      return <Pencil size={15} className="text-amber-600" />;
     default:
       return <Bell size={15} className="text-stone-500" />;
   }

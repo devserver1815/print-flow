@@ -322,7 +322,17 @@ export interface NotificationItem {
   recipientUserId: string;
   actorUserId?: string | null;
   orderId?: string | null;
-  type: 'task_assigned' | 'task_completed' | 'process_moved' | 'partial_received';
+  type:
+    | 'order_created'
+    | 'task_assigned'
+    | 'task_started'
+    | 'task_completed'
+    | 'task_dropped'
+    | 'process_moved'
+    | 'partial_received'
+    | 'dispatch_generated'
+    | 'note_added'
+    | 'order_updated';
   title: string;
   message: string;
   actionUrl?: string | null;
